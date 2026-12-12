@@ -1988,17 +1988,26 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             }
         }
 
-        if (spawned && spawn_applied_.load() &&
-            now - last_sync >= std::chrono::milliseconds(100)) {
+        const bool sync_active = spawned || spawn_requested;
+        const bool sync_due =
+            sync_sent == 0 || now - last_sync >= std::chrono::milliseconds(100);
+        if (sync_active && spawn_applied_.load() && sync_due) {
             PlayerState state;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 state = player_;
             }
             if (state.valid) {
+                const bool pre_allow = !spawned;
                 if (!send_sync(state)) {
                     finish("cannot send player sync");
                     return;
+                }
+                if (pre_allow && sync_sent == 1) {
+                    PortLogInfo("samp",
+                                "pre-allow player sync started after spawn request "
+                                "(%.0f ms after class)",
+                                std::chrono::duration<double, std::milli>(now - class_time).count());
                 }
                 last_sync = now;
             }

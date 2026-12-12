@@ -416,3 +416,27 @@ Build: commit `146d230d4`, CI run `49039105145`, APK
 `GTA-SA-Port-1.1.25-touch.apk` sha256
 `7046d110ca70ac840141bd6a33b5a88366c17a4de74764237baa586485034a4f`,
 copied to `/sdcard/GTA-SA-Port-1.1.25-touch.apk`.
+
+## 1.1.26: send player sync before spawn is allowed
+
+The 1.1.25 session still got the auto-login note and RPC 12/15 `controllable 0`
+but no welcome, no account-lock/unlock chat, and no RPC 129 `allow=2`. The
+port sent RPC 52 at 3217 ms after class (201 ms after the note), then stopped:
+it only started position sync after RPC 129, which never arrived.
+
+The official 16:57 C>S raw datagram at `094.781` contains RPC 52 and an
+on-foot sync (`0xCF`, position `1451.40 -1065.67 213.38`) in the same UDP
+datagram, 208 ms before the welcome and 568 ms before RPC 129 `allow=2`.
+The official client keeps sending sync while it waits for the spawn
+response. The port's `Session::run` required `spawned` (set only by RPC 129)
+before sending sync, creating a deadlock: the server wanted sync to finish
+the gamemode spawn/login, while the port waited for the server to allow the
+spawn.
+
+1.1.26 starts position sync as soon as the spawn request has been sent and
+the local spawn has been applied, even while `spawned` is still false. It
+sends the first sync immediately, then every 100 ms; the normal post-allow
+path is unchanged.
+
+App version 1.1.26 (versionCode 49), `PORT_VERSION "1.1.26-touch"`.
+Host unit test: `UNIT_OK`.
