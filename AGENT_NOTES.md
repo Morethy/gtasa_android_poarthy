@@ -440,3 +440,8 @@ path is unchanged.
 
 App version 1.1.26 (versionCode 49), `PORT_VERSION "1.1.26-touch"`.
 Host unit test: `UNIT_OK`.
+
+Build: commit `d8ce5cfa1`, CI run `49041787635`, APK
+`GTA-SA-Port-1.1.26-touch.apk` sha256
+`54c1c5d6de6f915b3bb94d416d9f5a6408649c6e2a570acb346a4dc19731f9bd`,
+copied to `/sdcard/GTA-SA-Port-1.1.26-touch.apk`.
