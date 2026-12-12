@@ -23,6 +23,7 @@ namespace {
 
 const char kJoinKey[] = "1349F09613DAA4FE9B1BC18ADD415656440AAF809CE";
 const char kJoinVersion[] = "0.3.7-R4";
+constexpr uint32_t kClientCheckBase = 0x3824f064u;
 
 uint16_t read_u16(const uint8_t* data) {
     return static_cast<uint16_t>(data[0] | (data[1] << 8));
@@ -528,6 +529,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     uint64_t sync_sent = 0;
     uint64_t rpc_count = 0;
     uint8_t check_replies = 0;
+    uint64_t check_base_ms = 0;
     bool unknown_rpc[256] = {};
 
     auto send_raw = [&](const std::vector<uint8_t>& packet) {
@@ -1249,29 +1251,41 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             uint16_t count = 0;
             if (reader.read_u8(type) && reader.read_u32(address) &&
                 reader.read_u16(offset) && reader.read_u16(count)) {
-                const uint32_t reply_index = check_replies++;
-                const uint32_t check_address =
-                    reply_index == 0 ? 0x3824f064u : 0x382504b2u;
-                PortLogInfo("samp",
-                            "RPC 103 client check type=%u address=0x%08x offset=%u count=%u "
-                            "reply=%u (0x%08x)",
-                            (unsigned)type, (unsigned)address, (unsigned)offset, (unsigned)count,
-                            (unsigned)(reply_index + 1), (unsigned)check_address);
-                BitWriter reply;
-                reply.write_u8(type);
-                reply.write_u32(check_address);
-                reply.write_u8(0);
-                if (!send_rpc(103, reply.data(), static_cast<uint32_t>(reply.bit_size())))
-                    return false;
-                if (check_replies >= 2 && init_received && !class_sent) {
-                    const std::vector<uint8_t> body{0, 0, 0, 0};
-                    if (!send_rpc(128, body, 32))
-                        return false;
+                if (type == 72 && address == 1) {
                     PortLogInfo("samp",
-                                "RPC 128 RequestClass sent after second client check "
-                                "(32-bit class 0)");
-                    class_sent = true;
-                    next_class_retry = Clock::now() + std::chrono::seconds(2);
+                                "RPC 103 client check ignored type=72 address=0x1 offset=%u "
+                                "count=%u",
+                                (unsigned)offset, (unsigned)count);
+                } else {
+                    const uint64_t check_now_ms = steady_ms();
+                    if (check_replies == 0)
+                        check_base_ms = check_now_ms;
+                    const uint32_t check_value =
+                        kClientCheckBase + static_cast<uint32_t>(check_now_ms - check_base_ms);
+                    PortLogInfo("samp",
+                                "RPC 103 client check type=%u address=0x%08x offset=%u count=%u "
+                                "reply=%u value=0x%08x elapsed=%llu ms",
+                                (unsigned)type, (unsigned)address, (unsigned)offset,
+                                (unsigned)count, (unsigned)(check_replies + 1),
+                                (unsigned)check_value,
+                                (unsigned long long)(check_now_ms - check_base_ms));
+                    ++check_replies;
+                    BitWriter reply;
+                    reply.write_u8(type);
+                    reply.write_u32(check_value);
+                    reply.write_u8(0);
+                    if (!send_rpc(103, reply.data(), static_cast<uint32_t>(reply.bit_size())))
+                        return false;
+                    if (check_replies >= 2 && init_received && !class_sent) {
+                        const std::vector<uint8_t> body{0, 0, 0, 0};
+                        if (!send_rpc(128, body, 32))
+                            return false;
+                        PortLogInfo("samp",
+                                    "RPC 128 RequestClass sent after second client check "
+                                    "(32-bit class 0)");
+                        class_sent = true;
+                        next_class_retry = Clock::now() + std::chrono::seconds(2);
+                    }
                 }
             }
         } else if (rpc_id == 83) {

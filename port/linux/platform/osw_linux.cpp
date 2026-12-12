@@ -1932,6 +1932,31 @@ static long long PortMilliseconds()
     return (long long)now.tv_sec * 1000LL + (long long)(now.tv_nsec / 1000000L);
 }
 
+static void SnapCameraBehindLocalPlayer(const char *reason)
+{
+    if (!FindPlayerPed(0))
+        return;
+    TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
+    TheCamera.RestoreWithJumpCut();
+    PortLogInfo("game", "camera: snapped behind local player (%s)", reason);
+}
+
+static void LogLocalSpawnState(const char *reason)
+{
+    CPlayerPed *ped = FindPlayerPed(0);
+    if (!ped)
+        return;
+    const CVector ped_pos = ped->GetPosition();
+    const CVector cam_pos = TheCamera.GetPosition();
+    PortLogInfo("game",
+                "spawn state (%s): ped=%.2f %.2f %.2f camera=%.2f %.2f %.2f model=%d "
+                "game=%u player=%u controls=0x%x",
+                reason, ped_pos.x, ped_pos.y, ped_pos.z, cam_pos.x, cam_pos.y, cam_pos.z,
+                (int)ped->GetModelIndex(), (unsigned)CGameLogic::GameState,
+                (unsigned)CWorld::Players[0].PlayerState,
+                (unsigned)CPad::GetPad(0)->DisablePlayerControls);
+}
+
 static void StartMultiplayerPlayer()
 {
     const long long started = PortMilliseconds();
@@ -2002,10 +2027,10 @@ static void StartMultiplayerPlayer()
     PortLogInfo("game", "multiplayer: adding on-foot task");
     ped->GetPedIntelligence()->AddTaskDefault(new CTaskSimplePlayerOnFoot(), false);
     PortLogInfo("game", "multiplayer: setting camera behind player");
-    TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
     PortLogInfo("game", "multiplayer: CStreaming::LoadScene(%.2f %.2f %.2f) begin", spawn.x, spawn.y, spawn.z);
     CStreaming::LoadScene(spawn);
     PortLogInfo("game", "multiplayer: CStreaming::LoadScene done after %lld ms", (long long)(PortMilliseconds() - started));
+    SnapCameraBehindLocalPlayer("initial spawn");
 
     // No front end ran, so do its new-game fade: black now, then in over two seconds.
     TheCamera.SetFadeColour(0, 0, 0);
@@ -2425,6 +2450,8 @@ extern "C" int PortSampApplySpawn(float x, float y, float z, float heading_degre
     PortLogInfo("game", "apply spawn: CStreaming::LoadScene begin");
     CStreaming::LoadScene(CVector(x, y, z));
     PortLogInfo("game", "apply spawn: CStreaming::LoadScene done");
+    SnapCameraBehindLocalPlayer("class spawn");
+    LogLocalSpawnState("class spawn");
     return 1;
 }
 
@@ -2459,8 +2486,13 @@ extern "C" int PortSampApplyWorldState(const SampWorldState *state)
             (state->position[0] * state->position[0] + state->position[1] * state->position[1] >= 1.0f) &&
             state->position[2] > -100.0f && state->position[2] < 1000.0f) {
             const CVector position(state->position[0], state->position[1], state->position[2]);
+            const CVector previous = ped->GetPosition();
             ped->Teleport(position, false);
             CStreaming::LoadScene(position);
+            if ((position - previous).Magnitude() > 25.0f) {
+                SnapCameraBehindLocalPlayer("world position teleport");
+                LogLocalSpawnState("world position teleport");
+            }
         }
     }
     if ((state->fields & SAMP_WORLD_HEADING) && isfinite(state->heading))
