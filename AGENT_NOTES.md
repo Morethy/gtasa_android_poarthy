@@ -376,3 +376,43 @@ Build: commit `74f39d13d`, CI run `48996640294`, APK
 `GTA-SA-Port-1.1.24-touch.apk` sha256
 `9f0075af2a3e9d881bfdeb48f698f6c89f3939082f081057b9ec44e9383fddae`,
 copied to `/sdcard/GTA-SA-Port-1.1.24-touch.apk`.
+
+## 1.1.25: ignore the decoy client check; snap the spawn camera
+
+The 1.1.24 session still got the unsupported-version warning at
+`170287.162`, 159 ms after the second RPC 103 check and 80 ms before the
+class response. The official 16:57 S>C stream sends three checks:
+`089.280` addr `3`, `093.270` addr `1`, `093.950` addr `3`. Its C>S stream
+has only two replies, both matching the addr-3 checks; it does not answer
+the addr-1 check. The server sends the third addr-3 check only after the
+decoy is ignored.
+
+Host probes isolated the cause:
+
+- `probe125a`: dynamic tick values (`0x3824f064`, then
+  `0x3824ffdb` after 3959 ms) but still replying to addr 1; warning arrived
+  229 ms after the second check/class request.
+- `probe125b`: same dynamic tick, ignored `type=72 address=1`; the server
+  sent a third addr-3 check at `171628.365`, the port replied
+  `0x382501fd` after 4505 ms, class response arrived at `171628.587`, and
+  no warning appeared for the rest of the session.
+
+1.1.25 therefore ignores the type-72 addr-1 decoy, replies to addr-3 checks
+with `0x3824f064 + elapsed_ms` (the official values are monotonic), and keeps
+RPC 128 gated on two valid checks. It also:
+
+- snaps the camera behind the player after the initial fallback spawn and
+  after `PortSampApplySpawn`, using `SetCameraDirectlyBehindForFollowPed_CamOnAString`
+  then `RestoreWithJumpCut`;
+- snaps again for world-position teleports over 25 m, so a server correction
+  cannot leave the camera at the old scene;
+- logs ped position, camera position, model, game state, player state, and
+  control flags after a class spawn.
+
+App version 1.1.25 (versionCode 48), `PORT_VERSION "1.1.25-touch"`.
+Host unit test: `UNIT_OK`; host session probe `probe125b` had no warning.
+
+Build: commit `146d230d4`, CI run `49039105145`, APK
+`GTA-SA-Port-1.1.25-touch.apk` sha256
+`7046d110ca70ac840141bd6a33b5a88366c17a4de74764237baa586485034a4f`,
+copied to `/sdcard/GTA-SA-Port-1.1.25-touch.apk`.
