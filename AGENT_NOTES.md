@@ -1,6 +1,6 @@
 # Agent notes
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Goal
 
@@ -616,3 +616,51 @@ Build: commit `531e9e056`, notes commit `ee0ed7f7e`, CI run `49057364276`,
 APK `GTA-SA-Port-1.1.30-touch.apk` sha256
 `8cfb2f51dc2c86670abe1978b79489a360b25a3f00fbd83ea5e186f8f14d3348`,
 copied to `/sdcard/GTA-SA-Port-1.1.30-touch.apk`.
+
+
+## 1.1.31: RequestSpawn 129, no pre-allow sync, remote-entity settle
+
+1.1.30 was still detected. The 1.1.30 log corrects the 1.1.29 "128th sync"
+reading: detection is a fixed timer from RPC 15 controllable=1. In 1.1.30
+controllable=1 arrived at `184465.607`, detection at `184475.266`
+(+9.659 s), allow=2 at `184476.307` (+10.700 s). 1.1.29 had the same offsets
+(+9.665 s / +10.725 s). The pre-allow sync count only coincided with the
+timer in 1.1.29. The port never sent RPC 129 RequestSpawn; official
+`pcap_official2.out` has C>S RPC 129 at `1797067573.306` (len=8, rpcs=1,
+`rpc id=129 bits=0`), so the earlier "official has no RPC 129" reading was
+wrong (the `cs.bin` parser missed it).
+
+1.1.31 therefore:
+
+- sends RPC 129 RequestSpawn after the class response and auto-login note,
+  retries every 2 s up to 30 requests, and waits for the server's RPC 129
+  allow before sending RPC 52;
+- on allow, sends RPC 52 reliable-ordered plus the stats update, then starts
+  post-allow sync only after the spawn is applied;
+- sends no pre-allow on-foot sync at all (the 1.1.30 pre-allow block is kept
+  but dormant because `spawn_requested` is false until allow);
+- still resets the spawn request on dialog response and allows a retry.
+
+The same device log exposed a separate client hang at main spawn, not just
+server sleep. Watchdog at `184489.420`: main thread made no progress for
+10.8 s; game state 9, frame 1143, game time 22295 ms; main thread R, 70% CPU,
+no native symbols. The frame before the stall created 22 remote vehicles and
+12 remote objects at `184478.840-846`, then removed two remote peds at
+`184478.847`. Class spawn had only one remote vehicle and did not hang.
+1.1.31 also:
+
+- delays remote vehicle/object/ped mutations for 1.5 s after a spawn teleport
+  or a world-position jump larger than 25 m;
+- caps new remote entities per frame at 4 vehicles, 8 objects, and 2 peds;
+- rejects non-finite remote vehicle/ped/object position, rotation, or
+  velocity data before it reaches the engine.
+
+App version 1.1.31 (versionCode 54), `PORT_VERSION "1.1.31-touch"`.
+Host unit test: `UNIT_OK`.
+
+Device test: install 1.1.31, join as `Axios`, and check `port.log` for
+`RPC 129 RequestSpawn sent 1/30`, `RPC 129 spawn response ... allow=2`,
+`RPC 52 Spawn notification sent after RequestSpawn allow`, welcome without
+`It appears that you're using RakSAMP.`, and no `hang watchdog` report after
+main spawn. Then move, try `/sleep`, and confirm remote vehicles/objects/peds
+appear after the settle delay.
