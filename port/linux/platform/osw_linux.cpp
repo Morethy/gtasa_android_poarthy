@@ -2116,9 +2116,23 @@ extern "C" unsigned PortLocalPlayerDeathReason(void)
     return reason >= 0 && reason <= 255 ? static_cast<unsigned>(reason) : 255u;
 }
 
+static uint32_t remoteEntitySettleUntilMs = 0;
+
+static void DelayRemoteEntities(uint32_t milliseconds)
+{
+    remoteEntitySettleUntilMs = (uint32_t)PortMilliseconds() + milliseconds;
+    PortLogInfo("game", "remote entities: delayed %u ms after teleport", milliseconds);
+}
+
+static bool RemoteEntitiesSettling()
+{
+    return (uint32_t)PortMilliseconds() < remoteEntitySettleUntilMs;
+}
+
 namespace {
 
 const int kMaxRemotePeds = 64;
+const int kRemotePedCreatePerFrame = 2;
 
 struct RemotePedSlot
 {
@@ -2452,6 +2466,7 @@ extern "C" int PortSampApplySpawn(float x, float y, float z, float heading_degre
     PortLogInfo("game", "apply spawn: CStreaming::LoadScene done");
     SnapCameraBehindLocalPlayer("class spawn");
     LogLocalSpawnState("class spawn");
+    DelayRemoteEntities(1500);
     return 1;
 }
 
@@ -2490,6 +2505,7 @@ extern "C" int PortSampApplyWorldState(const SampWorldState *state)
             ped->Teleport(position, false);
             CStreaming::LoadScene(position);
             if ((position - previous).Magnitude() > 25.0f) {
+                DelayRemoteEntities(1500);
                 SnapCameraBehindLocalPlayer("world position teleport");
                 LogLocalSpawnState("world position teleport");
             }
@@ -2595,6 +2611,9 @@ extern "C" void PortSampUpdateRemoteObjects(const SampRemoteObject *objects, int
         return;
     }
 
+    if (RemoteEntitiesSettling())
+        return;
+
     for (int index = 0; index < kMaxRemoteObjects; ++index) {
         if (remoteObjectSlots[index].object &&
             !CPools::GetObjectPool().IsValidPtr(remoteObjectSlots[index].object)) {
@@ -2625,7 +2644,8 @@ extern "C" void PortSampUpdateRemoteObjects(const SampRemoteObject *objects, int
             if (incoming.id == 0xFFFF || !IsRemoteObjectModelUsable(incoming.model))
                 continue;
             if (!isfinite(incoming.position[0]) || !isfinite(incoming.position[1]) ||
-                !isfinite(incoming.position[2]))
+                !isfinite(incoming.position[2]) || !isfinite(incoming.rotation[0]) ||
+                !isfinite(incoming.rotation[1]) || !isfinite(incoming.rotation[2]))
                 continue;
             const float dx = incoming.position[0] - focus.x;
             const float dy = incoming.position[1] - focus.y;
@@ -2704,6 +2724,8 @@ extern "C" void PortSampUpdateRemoteObjects(const SampRemoteObject *objects, int
     for (size_t index = 0; index < candidates.size(); ++index) {
         if (claimed[index])
             continue;
+        if (created >= 8)
+            break;
         const SampRemoteObject &incoming = *candidates[index].remote;
 
         int slot_index = -1;
@@ -2789,6 +2811,9 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
         return;
     }
 
+    if (RemoteEntitiesSettling())
+        return;
+
     for (int index = 0; index < kMaxRemoteVehicles; ++index) {
         if (remoteVehicleSlots[index].vehicle &&
             !CPools::GetVehiclePool().IsValidPtr(remoteVehicleSlots[index].vehicle)) {
@@ -2819,7 +2844,10 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
             if (incoming.id == 0xFFFF || incoming.model < 400 || incoming.model > 611)
                 continue;
             if (!isfinite(incoming.position[0]) || !isfinite(incoming.position[1]) ||
-                !isfinite(incoming.position[2]))
+                !isfinite(incoming.position[2]) || !isfinite(incoming.velocity[0]) ||
+                !isfinite(incoming.velocity[1]) || !isfinite(incoming.velocity[2]) ||
+                !isfinite(incoming.rotation[0]) || !isfinite(incoming.rotation[1]) ||
+                !isfinite(incoming.rotation[2]) || !isfinite(incoming.rotation[3]))
                 continue;
             const float dx = incoming.position[0] - focus.x;
             const float dy = incoming.position[1] - focus.y;
@@ -2877,6 +2905,8 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
     for (size_t index = 0; index < candidates.size(); ++index) {
         if (claimed[index])
             continue;
+        if (created >= 4)
+            break;
         const SampRemoteVehicle &incoming = *candidates[index].remote;
         if (!EnsureVehicleModelLoaded(incoming.model)) {
             priority_requests++;
@@ -2963,6 +2993,9 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
         return;
     }
 
+    if (RemoteEntitiesSettling())
+        return;
+
     for (int index = 0; index < kMaxRemotePeds; ++index) {
         if (remotePedSlots[index].ped &&
             !CPools::GetPedPool().IsValidPtr(remotePedSlots[index].ped)) {
@@ -2974,10 +3007,16 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
     }
 
     bool seen[kMaxRemotePeds] = {};
+    int created = 0;
     if (peds) {
         for (int ped_index = 0; ped_index < count; ++ped_index) {
             const SampRemotePed &incoming = peds[ped_index];
             if (incoming.id == 0xFFFF)
+                continue;
+            if (!isfinite(incoming.position[0]) || !isfinite(incoming.position[1]) ||
+                !isfinite(incoming.position[2]) || !isfinite(incoming.rotation[0]) ||
+                !isfinite(incoming.rotation[1]) || !isfinite(incoming.rotation[2]) ||
+                !isfinite(incoming.rotation[3]))
                 continue;
 
             int slot_index = -1;
@@ -3002,6 +3041,8 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
             RemotePedSlot &slot = remotePedSlots[slot_index];
             int model = incoming.skin > 0 && incoming.skin <= 311 ? (int)incoming.skin : (int)MODEL_MALE01;
             if (!slot.ped) {
+                if (created >= kRemotePedCreatePerFrame)
+                    continue;
                 if (!EnsurePedModelLoaded(model) && model != MODEL_MALE01) {
                     PortLogWarn("game", "remote peds: skin model %d not loaded for id=%u, using %d",
                                 model, (unsigned)incoming.id, (int)MODEL_MALE01);
@@ -3038,6 +3079,7 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                 slot.health = incoming.health;
                 slot.armour = incoming.armour;
                 ped->SetHeading(slot.heading);
+                created++;
             } else {
                 const int desired = incoming.skin > 0 && incoming.skin <= 311 ? (int)incoming.skin
                                                                               : (int)MODEL_MALE01;
