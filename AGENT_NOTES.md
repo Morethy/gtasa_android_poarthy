@@ -825,6 +825,12 @@ Changes in 1.1.35:
 App version 1.1.35 (versionCode 58), `PORT_VERSION "1.1.35-touch"`.
 Host unit test: `UNIT_OK`.
 
-Pending: compile the Android APK, install it, join as `Axios`, and inspect the
-new stage marker, remote animations, vehicle orientation, and whether the
-post-login hang/detection remain.
+Build: commit `444086fdf`, protocol test run `49072204702` success, APK run
+`49072216909`, APK `GTA-SA-Port-1.1.35-touch.apk` sha256
+`f7a9ef0bdb46cbba69ac719d0a2849f2f54a3d61dc60d3ca740b1591ce27d3c5`,
+copied to `/sdcard/GTA-SA-Port-1.1.35-touch.apk`.
+
+Device test: install 1.1.35, join as `Axios`, and inspect the new
+`multiplayer stage` line if the hang watchdog fires, remote-player animations,
+unoccupied vehicle orientation, occupant visibility, and whether the
+post-login detection/hang remain.
