@@ -669,3 +669,46 @@ Build: commit `dd3704a96`, notes commit `5280abe26`, CI run `49060743361`,
 APK `GTA-SA-Port-1.1.31-touch.apk` sha256
 `34c7244018980847996cdbd3ba09a0bc1aaaeac2ba5b22d2840d9d3ff865edb1`,
 copied to `/sdcard/GTA-SA-Port-1.1.31-touch.apk`.
+
+
+## 1.1.32: send early RequestSpawn plus Spawn, not RequestSpawn alone
+
+1.1.31 reached the server but never logged in. The log shows the auto-login
+note at `186769.296`, then chat at `186824.743` returned
+`First login into the server.` Every RPC 129 RequestSpawn was answered with
+an 8-bit body (`read=0 allow=0` with the old 32-bit reader), and no
+`Welcome`, account skin, or main spawn arrived. Sending RequestSpawn alone
+does not make this server treat the account as logged in.
+
+The working 1.1.30 flow never sent RequestSpawn 129 at all: it sent
+RPC 52 plus stats and one sync `201 ms` after the auto-login note, and the
+server later sent `allow=2`. MN-RakSAMP likewise calls
+`RPC_RequestSpawn` and `RPC_Spawn` back-to-back on login. 1.1.32 therefore:
+
+- sends RPC 129 RequestSpawn, RPC 52 Spawn, and the stats update together
+  once class, auto-login note, and local spawn state have settled; falls
+  back to five seconds after the class response when no auto-login note
+  arrives (open.mp test server);
+- sends no pre-allow sync with that datagram; post-allow sync still starts
+  only after the spawn is applied;
+- still sends RPC 52 plus stats on the server's allow, matching the 1.1.30
+  working path;
+- parses both RPC 129 denial bodies (8-bit `0`) and allow bodies (32-bit
+  `2`), so denials no longer log as `read=0`;
+- does not retry RequestSpawn every two seconds.
+
+App version 1.1.32 (versionCode 55), `PORT_VERSION "1.1.32-touch"`.
+Host unit test: `UNIT_OK`.
+
+Device test: install 1.1.32, join as `Axios`, and check `port.log` for
+`RPC 129 RequestSpawn + RPC 52 spawn notification sent early`, then
+`RPC 129 spawn response ... allow=2`, `Welcome`, account skin, and the
+server main spawn. Also confirm whether
+`It appears that you're using RakSAMP.` returns and whether the main-spawn
+hang watchdog still fires.
+
+Build: commits `f9846ee6c` (early RequestSpawn + Spawn) and `eddee8067`
+(no-auto-login-note fallback), protocol test run `49062816044` success,
+APK run `49062931672`, APK `GTA-SA-Port-1.1.32-touch.apk` sha256
+`6c65b83dbf995beb9d4f0a187882ce0f8ce18b84075aff38eb7048d159e8943a`,
+copied to `/sdcard/GTA-SA-Port-1.1.32-touch.apk`.
