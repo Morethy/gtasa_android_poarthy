@@ -2112,10 +2112,13 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         PlayerState state = current_spawn_state();
         const bool state_changed =
             !have_last_sync_state || sync_state_changed(state, last_sync_state);
-        const bool pre_allow = !spawned && spawn_requested && state.valid;
-        const bool pre_allow_due = pre_allow && pre_allow_syncs < 300 &&
+        const bool pre_allow_started = login_noted &&
+            now - login_note_time >= std::chrono::milliseconds(3000);
+        const bool pre_allow =
+            !spawned && spawn_requested && state.valid && pre_allow_started;
+        const bool pre_allow_due = pre_allow && pre_allow_syncs < 60 &&
             (pre_allow_syncs == 0 ||
-             (now - last_sync >= std::chrono::milliseconds(100)));
+             (now - last_sync >= std::chrono::milliseconds(500)));
         const bool sync_window = pre_allow_due ||
             (spawned && state.valid && spawn_applied_.load() &&
              (!post_allow_sync_sent ||
@@ -2128,9 +2131,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             }
             if (pre_allow_due) {
                 ++pre_allow_syncs;
-                if (pre_allow_syncs <= 3 || pre_allow_syncs % 25 == 0) {
+                if (pre_allow_syncs <= 3 || pre_allow_syncs % 10 == 0) {
                     PortLogInfo("samp",
-                                "pre-allow player sync %llu sent after spawn request "
+                                "pre-allow player sync %llu sent 500 ms after 3 s note wait "
                                 "(%.0f ms after class)",
                                 (unsigned long long)pre_allow_syncs,
                                 std::chrono::duration<double, std::milli>(now - class_time).count());
