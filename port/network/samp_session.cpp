@@ -501,6 +501,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
 
     uint16_t message = 0;
     uint16_t sync_order = 0;
+    uint16_t rpc_order = 0;
     bool request_sent = false;
     bool auth_sent = false;
     bool accepted = false;
@@ -513,6 +514,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     uint64_t pre_allow_syncs = 0;
     bool spawned = false;
     bool dialog_open = false;
+    SpawnInfo class_spawn;
+    bool have_class_spawn = false;
     bool login_noted = false;
     Clock::time_point login_note_time;
     int class_retries = 0;
@@ -556,7 +559,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     };
 
     auto make_rpc = [&](uint8_t id, const std::vector<uint8_t>& body,
-                       uint32_t body_bits) {
+                       uint32_t body_bits, uint8_t reliability = kReliable,
+                       uint8_t channel = 0, uint16_t ordering = 0) {
         PortLogInfo("samp", "tx rpc id=%u body_bits=%u body_bytes=%zu", (unsigned)id,
                     (unsigned)body_bits, body.size());
         BitWriter writer;
@@ -566,15 +570,24 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         writer.write_bytes(body.data(), (body_bits + 7) / 8);
         OutgoingPacket packet;
         packet.message = message++;
-        packet.reliability = kReliable;
+        packet.reliability = reliability;
+        packet.channel = channel;
+        packet.ordering = ordering;
         packet.payload = writer.data();
-        PortLogInfo("samp", "tx reliable seq=%u payload=%zu bytes id=0x%02x",
-                    (unsigned)packet.message, packet.payload.size(), (unsigned)kRpc);
+        PortLogInfo("samp", "tx packet seq=%u rel=%u payload=%zu bytes id=0x%02x",
+                    (unsigned)packet.message, (unsigned)packet.reliability,
+                    packet.payload.size(), (unsigned)kRpc);
         return packet;
     };
 
     auto send_rpc = [&](uint8_t id, const std::vector<uint8_t>& body, uint32_t body_bits) {
         return send_raw(build_datagram({make_rpc(id, body, body_bits)}));
+    };
+
+    auto send_ordered_rpc = [&](uint8_t id, const std::vector<uint8_t>& body,
+                                uint32_t body_bits) {
+        return send_raw(build_datagram(
+            {make_rpc(id, body, body_bits, kReliableOrdered, 0, rpc_order++)}));
     };
 
     auto make_stats_update = [&]() {
@@ -622,8 +635,10 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         writer.write_float(state.position[0]);
         writer.write_float(state.position[1]);
         writer.write_float(state.position[2]);
-        for (float value : rotation)
-            writer.write_float(value);
+        writer.write_float(rotation[3]);
+        writer.write_float(rotation[0]);
+        writer.write_float(rotation[1]);
+        writer.write_float(rotation[2]);
         writer.write_u8(percent(state.health));
         writer.write_u8(percent(state.armour));
         writer.write_u8(0);
@@ -657,9 +672,30 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         return send_raw(build_datagram({make_sync(state)}));
     };
 
+    auto current_spawn_state = [&]() {
+        PlayerState state;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            state = player_;
+        }
+        if ((!state.valid || !spawn_applied_.load()) && have_class_spawn) {
+            for (int index = 0; index < 3; ++index) {
+                state.position[index] = class_spawn.position[index];
+                state.velocity[index] = 0.0f;
+            }
+            if (!state.valid) {
+                state.health = 100.0f;
+                state.armour = 0.0f;
+            }
+            heading_degrees_to_quat(class_spawn.rotation, state.rotation);
+            state.valid = true;
+        }
+        return state;
+    };
+
     auto send_spawn_request = [&](const PlayerState& state, bool with_stats) {
         std::vector<OutgoingPacket> packets;
-        packets.push_back(make_rpc(52, {}, 0));
+        packets.push_back(make_rpc(52, {}, 0, kReliableOrdered, 0, rpc_order++));
         if (with_stats)
             packets.push_back(make_stats_update());
         if (state.valid)
@@ -763,6 +799,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             } else if (outcome == 0) {
                 PortLogWarn("samp", "RPC 128 class not selectable yet (login dialog pending?)");
                 class_allowed = false;
+                have_class_spawn = false;
             } else if (!sane) {
                 PortLogWarn("samp", "RPC 128 class response ignored (invalid skin/position)");
             } else {
@@ -777,6 +814,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                     spawn.ammo[index] = static_cast<int>(ammo[index]);
                 }
                 spawn.rotation = rotation;
+                class_spawn = spawn;
+                have_class_spawn = true;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     if (queue_spawn_locked(spawn)) {
@@ -797,7 +836,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             PortLogInfo("samp", "RPC 129 spawn response read=%d allow=%u spawned=%d", read ? 1 : 0,
                         (unsigned)allow, spawned ? 1 : 0);
             if (read && allow != 0 && !spawned) {
-                if (!send_rpc(52, {}, 0))
+                if (!send_ordered_rpc(52, {}, 0))
                     return false;
                 PortLogInfo("samp", "RPC 52 Spawn notification sent");
                 spawned = true;
@@ -809,6 +848,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 pre_allow_syncs = 0;
                 class_allowed = false;
                 class_sent = false;
+                have_class_spawn = false;
                 class_retries = 0;
                 next_class_retry = Clock::now() + std::chrono::seconds(1);
             }
@@ -887,6 +927,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                     spawn.ammo[index] = static_cast<int>(ammo[index]);
                 }
                 spawn.rotation = rotation;
+                class_spawn = spawn;
+                have_class_spawn = true;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     if (queue_spawn_locked(spawn)) {
@@ -1985,6 +2027,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 class_retries = 0;
                 spawn_requested = false;
                 pre_allow_syncs = 0;
+                have_class_spawn = false;
                 next_class_retry = now + std::chrono::milliseconds(500);
             }
         }
@@ -2008,15 +2051,11 @@ void Session::run(std::string host, uint16_t port, std::string name) {
 
         if (init_received && class_allowed && !spawned && !dialog_open) {
             const bool class_settled = now - class_time >= std::chrono::milliseconds(190);
-            const bool spawn_settled = spawn_applied_.load();
+            const bool spawn_settled = spawn_applied_.load() || have_class_spawn;
             const bool login_settled = login_noted &&
                 now - login_note_time >= std::chrono::milliseconds(186);
             if (!spawn_requested && class_settled && login_settled && spawn_settled) {
-                PlayerState request_state;
-                {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    request_state = player_;
-                }
+                const PlayerState request_state = current_spawn_state();
                 if (!send_spawn_request(request_state, true)) {
                     finish("cannot request spawn");
                     return;
@@ -2030,16 +2069,11 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 }
                 PortLogInfo("samp",
                             "RPC 52 spawn notification sent with stats and sync "
-                            "(after login + local spawn, %.0f ms after class, "
-                            "%.0f ms after note)",
+                            "(after login + spawn state, %.0f ms after class, "
+                            "%.0f ms after note, local_spawn=%d)",
                             std::chrono::duration<double, std::milli>(now - class_time).count(),
-                            std::chrono::duration<double, std::milli>(now - login_note_time).count());
-            } else if (!spawn_requested && login_noted && !spawn_settled) {
-                static bool logged_wait = false;
-                if (!logged_wait) {
-                    logged_wait = true;
-                    PortLogInfo("samp", "RPC 52 waiting for local spawn apply");
-                }
+                            std::chrono::duration<double, std::milli>(now - login_note_time).count(),
+                            spawn_applied_.load() ? 1 : 0);
             }
         }
 
@@ -2075,16 +2109,11 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             }
         }
 
-        PlayerState state;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            state = player_;
-        }
+        PlayerState state = current_spawn_state();
         const bool state_changed =
             !have_last_sync_state || sync_state_changed(state, last_sync_state);
-        const bool pre_allow = !spawned && spawn_requested && state.valid &&
-            spawn_applied_.load();
-        const bool pre_allow_due = pre_allow && pre_allow_syncs < 2 &&
+        const bool pre_allow = !spawned && spawn_requested && state.valid;
+        const bool pre_allow_due = pre_allow && pre_allow_syncs < 300 &&
             (pre_allow_syncs == 0 ||
              (now - last_sync >= std::chrono::milliseconds(100)));
         const bool sync_window = pre_allow_due ||
@@ -2097,14 +2126,16 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 finish("cannot send player sync");
                 return;
             }
-            if (!spawned) {
+            if (pre_allow_due) {
                 ++pre_allow_syncs;
-                PortLogInfo("samp",
-                            "pre-allow player sync %llu/2 sent after spawn request "
-                            "(%.0f ms after class)",
-                            (unsigned long long)pre_allow_syncs,
-                            std::chrono::duration<double, std::milli>(now - class_time).count());
-            } else {
+                if (pre_allow_syncs <= 3 || pre_allow_syncs % 25 == 0) {
+                    PortLogInfo("samp",
+                                "pre-allow player sync %llu sent after spawn request "
+                                "(%.0f ms after class)",
+                                (unsigned long long)pre_allow_syncs,
+                                std::chrono::duration<double, std::milli>(now - class_time).count());
+                }
+            } else if (spawned) {
                 post_allow_sync_sent = true;
             }
             have_last_sync_state = true;
