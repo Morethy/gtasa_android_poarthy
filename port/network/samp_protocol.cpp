@@ -586,39 +586,63 @@ bool parse_datagram(const std::vector<uint8_t>& data, Datagram& out) {
     return parse_datagram(data.data(), data.size(), out);
 }
 
-std::vector<uint8_t> build_reliable(const std::vector<uint8_t>& payload, uint16_t message,
-                                    bool ordered, uint8_t channel, uint16_t ordering) {
-    BitWriter writer;
-    writer.write_bit(false);
-    writer.write_u16(message);
-    writer.write_bits(ordered ? kReliableOrdered : kReliable, 4);
-    if (ordered) {
-        writer.write_bits(channel, 5);
-        writer.write_u16(ordering);
+namespace {
+
+void write_packet(BitWriter& writer, const OutgoingPacket& packet) {
+    writer.write_u16(packet.message);
+    writer.write_bits(packet.reliability, 4);
+    if (packet.reliability == kReliableSequenced || packet.reliability == kReliableOrdered ||
+        packet.reliability == kUnreliableSequenced) {
+        writer.write_bits(packet.channel, 5);
+        writer.write_u16(packet.ordering);
     }
     writer.write_bit(false);
-    writer.compressed_u16(static_cast<uint16_t>(payload.size() * 8));
+    writer.compressed_u16(static_cast<uint16_t>(packet.payload.size() * 8));
     writer.align();
-    writer.write_bytes(payload);
+    writer.write_bytes(packet.payload);
+    writer.align();
+}
+
+}  // namespace
+
+std::vector<uint8_t> build_datagram(const std::vector<OutgoingPacket>& packets) {
+    BitWriter writer;
+    writer.write_bit(false);
+    for (const OutgoingPacket& packet : packets)
+        write_packet(writer, packet);
     writer.align();
     return writer.data();
+}
+
+std::vector<uint8_t> build_reliable(const std::vector<uint8_t>& payload, uint16_t message,
+                                    bool ordered, uint8_t channel, uint16_t ordering) {
+    OutgoingPacket packet;
+    packet.message = message;
+    packet.reliability = ordered ? kReliableOrdered : kReliable;
+    packet.channel = channel;
+    packet.ordering = ordering;
+    packet.payload = payload;
+    return build_datagram({packet});
+}
+
+std::vector<uint8_t> build_unreliable(const std::vector<uint8_t>& payload, uint16_t message) {
+    OutgoingPacket packet;
+    packet.message = message;
+    packet.reliability = kUnreliable;
+    packet.payload = payload;
+    return build_datagram({packet});
 }
 
 std::vector<uint8_t> build_unreliable_sequenced(const std::vector<uint8_t>& payload,
                                                 uint16_t message, uint8_t channel,
                                                 uint16_t ordering) {
-    BitWriter writer;
-    writer.write_bit(false);
-    writer.write_u16(message);
-    writer.write_bits(kUnreliableSequenced, 4);
-    writer.write_bits(channel, 5);
-    writer.write_u16(ordering);
-    writer.write_bit(false);
-    writer.compressed_u16(static_cast<uint16_t>(payload.size() * 8));
-    writer.align();
-    writer.write_bytes(payload);
-    writer.align();
-    return writer.data();
+    OutgoingPacket packet;
+    packet.message = message;
+    packet.reliability = kUnreliableSequenced;
+    packet.channel = channel;
+    packet.ordering = ordering;
+    packet.payload = payload;
+    return build_datagram({packet});
 }
 
 std::vector<uint8_t> build_ack(const std::vector<uint16_t>& numbers) {

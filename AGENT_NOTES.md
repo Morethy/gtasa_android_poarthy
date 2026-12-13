@@ -484,3 +484,33 @@ Device test: install 1.1.27, join as `Axios`, and check `port.log` for
 `single pre-allow player sync sent`, followed by welcome/`allow=2` without
 `It appears that you're using RakSAMP.` Then try `/sleep` and confirm the
 server receives the command (RPC 50) rather than chat (RPC 101).
+
+## 1.1.28: group spawn RPC with stats and sync; send two pre-allow syncs
+
+The 1.1.27 device test did not reach welcome or RPC 129 `allow=2`. The port
+sent RPC 52 and one sync as separate datagrams; the server instead replied
+`First login into the server.` to both chat and `/` (RPC 50), and the player
+stayed at the class spawn (`skin=170`, `1451.74 -1065.55 213.38`) for the
+whole 26 s log. The earlier packet loss was 1.1.27's one-shot pre-allow sync,
+not the RPC 50 routing.
+
+Re-reading the official 16:57 capture corrected the earlier assumption: the
+official client sends **two** pre-allow on-foot syncs before RPC 129. The
+first is grouped with RPC 52, an `ID_STATS_UPDATE` (205, unreliable, 9-byte
+payload: id plus zero money/drunk) and an aim sync. The second follows 65 ms
+later; welcome/allow arrive 143 ms after that. The port was missing the stats
+packet and sent only one sync after RPC 52.
+
+1.1.28 therefore:
+
+- adds `OutgoingPacket`/`build_datagram` so several RakNet packets share one
+  datagram with a single global ack bit;
+- sends RPC 52 + `ID_STATS_UPDATE` 205 + on-foot sync in the spawn-request
+  datagram, matching the official packet grouping;
+- sends a second pre-allow sync 100 ms after the first, capped at two while
+  waiting for RPC 129; post-allow sync remains immediate then state-driven;
+- extends the host unit test to parse a combined reliable + unreliable +
+  unreliable-sequenced datagram.
+
+App version 1.1.28 (versionCode 51), `PORT_VERSION "1.1.28-touch"`.
+Host unit test: `UNIT_OK`.

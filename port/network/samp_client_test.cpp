@@ -142,6 +142,20 @@ int run_unit_tests() {
         expect(datagram.packets[0].payload == payload, "reliable payload");
     }
 
+    std::vector<samp::OutgoingPacket> packets{
+        {7, samp::kReliable, 0, 0, payload},
+        {8, samp::kUnreliable, 0, 0, {205, 0, 0, 0, 0, 0, 0, 0, 0}},
+        {9, samp::kUnreliableSequenced, 1, 0, {207, 1, 2, 3}},
+    };
+    const std::vector<uint8_t> combined = samp::build_datagram(packets);
+    expect(samp::parse_datagram(combined, datagram), "combined parse");
+    expect(datagram.packets.size() == 3, "combined packet count");
+    if (datagram.packets.size() == 3) {
+        expect(datagram.packets[1].reliability == samp::kUnreliable, "unreliable stats");
+        expect(datagram.packets[1].payload[0] == 205, "stats packet id");
+        expect(datagram.packets[2].reliability == samp::kUnreliableSequenced, "sequenced sync");
+    }
+
     const std::vector<uint8_t> ack = samp::build_ack({2, 3, 7});
     expect(samp::parse_datagram(ack, datagram), "ack parse");
     expect(datagram.acks == std::vector<uint16_t>({2, 3, 7}), "ack numbers");

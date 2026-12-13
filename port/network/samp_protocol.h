@@ -105,11 +105,21 @@ struct Datagram {
     std::vector<ReliablePacket> packets;
 };
 
+struct OutgoingPacket {
+    uint16_t message = 0;
+    uint8_t reliability = 0;
+    uint8_t channel = 0;
+    uint16_t ordering = 0;
+    std::vector<uint8_t> payload;
+};
+
 bool parse_datagram(const uint8_t* data, std::size_t size, Datagram& out);
 bool parse_datagram(const std::vector<uint8_t>& data, Datagram& out);
+std::vector<uint8_t> build_datagram(const std::vector<OutgoingPacket>& packets);
 std::vector<uint8_t> build_reliable(const std::vector<uint8_t>& payload, uint16_t message,
                                     bool ordered = false, uint8_t channel = 0,
                                     uint16_t ordering = 0);
+std::vector<uint8_t> build_unreliable(const std::vector<uint8_t>& payload, uint16_t message);
 std::vector<uint8_t> build_unreliable_sequenced(const std::vector<uint8_t>& payload,
                                                 uint16_t message, uint8_t channel,
                                                 uint16_t ordering);
