@@ -11,8 +11,11 @@ typedef struct SampRemotePed {
     uint16_t skin;
     float position[3];
     float rotation[4];
+    float velocity[3];
     float health;
     float armour;
+    uint16_t animation;
+    uint16_t animation_flags;
 } SampRemotePed;
 
 typedef struct SampRemoteVehicle {
@@ -20,6 +23,9 @@ typedef struct SampRemoteVehicle {
     int32_t model;
     float position[3];
     float rotation[4];
+    float right[3];
+    float forward[3];
+    uint8_t has_basis;
     float velocity[3];
     float health;
     uint8_t colour1;
@@ -75,6 +81,7 @@ typedef struct SampWorldState {
     int wanted;
 } SampWorldState;
 
+void PortSampNoteStage(const char* stage);
 int PortSampApplySpawn(float x, float y, float z, float heading_degrees, int skin,
                        const int* weapons, const int* ammo);
 int PortSampApplyWorldState(const SampWorldState* state);

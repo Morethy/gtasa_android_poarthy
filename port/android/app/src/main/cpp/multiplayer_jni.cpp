@@ -36,6 +36,7 @@ extern "C" void PortMultiplayerFrame() {
     static bool has_pending_world;
 
     if (!session.active()) {
+        PortSampNoteStage("session inactive");
         if (was_active) {
             was_active = false;
             PortLogInfo("mpjni", "session inactive, clearing remote entities");
@@ -51,6 +52,7 @@ extern "C" void PortMultiplayerFrame() {
         PortLogInfo("mpjni", "session active, applying spawn and sync");
     }
 
+    PortSampNoteStage("frame start");
     samp::SpawnInfo spawn;
     const bool has_pending_spawn = session.pending_spawn_info(spawn);
     if (has_pending_spawn) {
@@ -73,6 +75,7 @@ extern "C" void PortMultiplayerFrame() {
         }
     }
 
+    PortSampNoteStage("remote vehicles");
     const std::vector<samp::RemoteVehicle> vehicles = session.remote_vehicles();
     std::vector<SampRemoteVehicle> remote_vehicle_data;
     remote_vehicle_data.reserve(vehicles.size());
@@ -82,10 +85,13 @@ extern "C" void PortMultiplayerFrame() {
         remote.model = vehicle.model;
         for (int index = 0; index < 3; ++index) {
             remote.position[index] = vehicle.position[index];
+            remote.right[index] = vehicle.right[index];
+            remote.forward[index] = vehicle.forward[index];
             remote.velocity[index] = vehicle.velocity[index];
         }
         for (int index = 0; index < 4; ++index)
             remote.rotation[index] = vehicle.rotation[index];
+        remote.has_basis = vehicle.has_basis ? 1 : 0;
         remote.health = vehicle.health;
         remote.colour1 = vehicle.colour1;
         remote.colour2 = vehicle.colour2;
@@ -103,6 +109,7 @@ extern "C" void PortMultiplayerFrame() {
         PortSampClearRemoteVehicles();
     }
 
+    PortSampNoteStage("remote objects");
     const std::vector<samp::RemoteObject> objects = session.remote_objects();
     std::vector<SampRemoteObject> remote_objects;
     remote_objects.reserve(objects.size());
@@ -131,6 +138,7 @@ extern "C" void PortMultiplayerFrame() {
         PortSampClearRemoteObjects();
     }
 
+    PortSampNoteStage("spawn/world");
     if (has_pending_spawn) {
         if (PortSampApplySpawn(spawn.position[0], spawn.position[1], spawn.position[2],
                                spawn.rotation, spawn.skin, spawn.weapons, spawn.ammo)) {
@@ -173,6 +181,7 @@ extern "C" void PortMultiplayerFrame() {
                     (unsigned)update.fields, applied, update.skin, update.interior);
     }
 
+    PortSampNoteStage("local snapshot");
     float snapshot[12];
     if (!PortLocalPlayerSnapshot(snapshot)) {
         PortSampClearRemotePeds();
@@ -182,23 +191,28 @@ extern "C" void PortMultiplayerFrame() {
         return;
     }
 
+    PortSampNoteStage("remote peds");
     const std::vector<samp::RemotePlayer> remote = session.remote_players();
     size_t visible_remote_count = 0;
     std::vector<SampRemotePed> peds;
     peds.reserve(remote.size());
     for (const samp::RemotePlayer& player : remote) {
-        if (!player.has_sync)
+        if (!player.has_sync || player.in_vehicle)
             continue;
         visible_remote_count++;
         SampRemotePed ped = {};
         ped.id = player.id;
         ped.skin = player.skin;
-        for (int index = 0; index < 3; ++index)
+        for (int index = 0; index < 3; ++index) {
             ped.position[index] = player.position[index];
+            ped.velocity[index] = player.velocity[index];
+        }
         for (int index = 0; index < 4; ++index)
             ped.rotation[index] = player.rotation[index];
         ped.health = player.health;
         ped.armour = player.armour;
+        ped.animation = player.animation;
+        ped.animation_flags = player.animation_flags;
         peds.push_back(ped);
     }
     if (visible_remote_count != last_remote_count) {
@@ -209,6 +223,7 @@ extern "C" void PortMultiplayerFrame() {
     PortSampUpdateRemotePeds(peds.empty() ? nullptr : peds.data(),
                              static_cast<int>(peds.size()));
 
+    PortSampNoteStage("player state");
     samp::PlayerState state;
     for (int index = 0; index < 3; ++index) {
         state.position[index] = snapshot[index];
@@ -228,6 +243,7 @@ extern "C" void PortMultiplayerFrame() {
         state.valid = true;
     }
     session.set_player_state(state);
+    PortSampNoteStage("frame done");
 }
 
 extern "C" JNIEXPORT void JNICALL

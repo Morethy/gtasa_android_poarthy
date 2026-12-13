@@ -23,6 +23,10 @@
 #include <SDL_system.h>
 
 #include "samp_game_bridge.h"
+#include "samp_animation_names.h"
+#include "Animation/AnimBlendAssociation.h"
+#include "Animation/AnimManager.h"
+#include "Animation/RpAnimBlend.h"
 #include "Core/ModelIds.h"
 #include "Core/Pools.h"
 #include "ModelInfo/ModelInfo.h"
@@ -116,6 +120,7 @@ RwBool bWindowActive;
 RwBool bRWInitialised;
 RwBool videoModeNotSelected = TRUE;
 RwBool ForegroundApp = TRUE;
+static const char *multiplayerStage = NULL;
 static RwBool windowMinimised;
 static RwInt32 GcurSelVM = -1;
 static RwInt32 nVideoModeListSubSystem = -1;
@@ -129,6 +134,11 @@ float padX2;
 
 #define PSDINPUT ((LPDIRECTINPUT8A)PSGLOBAL(m_field18))
 #define PSMOUSE ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field1c))
+
+extern "C" void PortSampNoteStage(const char *stage)
+{
+    __atomic_store_n(&multiplayerStage, stage, __ATOMIC_RELEASE);
+}
 
 CGamma::CGamma() {}
 CGamma::~CGamma() {}
@@ -2145,6 +2155,9 @@ struct RemotePedSlot
     float heading;
     float health;
     float armour;
+    float velocity[3];
+    uint32_t animation_key;
+    uint32_t animation_request_ms;
 };
 
 RemotePedSlot remotePedSlots[kMaxRemotePeds];
@@ -2265,11 +2278,14 @@ float HeadingFromQuat(const float *q)
 
 void RemoveRemotePed(RemotePedSlot &slot)
 {
-    if (slot.ped && CPools::GetPedPool().IsValidPtr(slot.ped))
+    if (slot.ped && CPools::GetPedPool().IsValidPtr(slot.ped)) {
+        CWorld::RemoveReferencesToDeletedObject(slot.ped);
         CPopulation::RemovePed(slot.ped);
+    }
     slot.ped = NULL;
     slot.id = 0xFFFF;
     slot.skin = 0xFFFF;
+    slot.animation_key = 0xFFFFFFFFu;
 }
 
 const int kMaxRemoteVehicles = 64;
@@ -2316,7 +2332,9 @@ bool EnsureVehicleModelLoaded(int model)
 void RemoveRemoteVehicle(RemoteVehicleSlot &slot)
 {
     if (slot.vehicle && CPools::GetVehiclePool().IsValidPtr(slot.vehicle)) {
+        CCarCtrl::RemoveFromInterestingVehicleList(slot.vehicle);
         CWorld::Remove(slot.vehicle);
+        CWorld::RemoveReferencesToDeletedObject(slot.vehicle);
         delete slot.vehicle;
     }
     slot.vehicle = NULL;
@@ -2333,11 +2351,33 @@ void ApplyRemoteVehicleTransform(CVehicle *vehicle, const SampRemoteVehicle &inc
         !CModelInfo::IsBikeModel(incoming.model) && !CModelInfo::IsBmxModel(incoming.model))
         z += 0.25f;
     CMatrix matrix;
-    matrix.SetTranslate(incoming.position[0], incoming.position[1], z);
-    CQuaternion quat(incoming.rotation[0], incoming.rotation[1], incoming.rotation[2],
-                     incoming.rotation[3]);
-    quat.Normalise();
-    matrix.SetRotate(quat);
+    bool haveBasis = false;
+    if (incoming.has_basis) {
+        CVector right(incoming.right[0], incoming.right[1], incoming.right[2]);
+        CVector forward(incoming.forward[0], incoming.forward[1], incoming.forward[2]);
+        if (right.NormaliseAndMag() > 0.001f) {
+            forward -= right * DotProduct(right, forward);
+            if (forward.NormaliseAndMag() > 0.001f) {
+                CVector up;
+                up.FromCross(right, forward);
+                if (up.NormaliseAndMag() > 0.001f) {
+                    matrix.SetUnity();
+                    matrix.GetRight() = right;
+                    matrix.GetForward() = forward;
+                    matrix.GetUp() = up;
+                    matrix.SetTranslate(incoming.position[0], incoming.position[1], z);
+                    haveBasis = true;
+                }
+            }
+        }
+    }
+    if (!haveBasis) {
+        matrix.SetTranslate(incoming.position[0], incoming.position[1], z);
+        CQuaternion quat(incoming.rotation[0], incoming.rotation[1], incoming.rotation[2],
+                         incoming.rotation[3]);
+        quat.Normalise();
+        matrix.SetRotate(quat);
+    }
     vehicle->SetMatrix(matrix);
     vehicle->UpdateRwMatrix();
     vehicle->UpdateRwFrame();
@@ -2402,6 +2442,137 @@ void ConfigureRemotePedVoice(CPed *ped)
     ped->m_PedSpeechAudioEntity.Terminate();
     ped->m_PedSpeechAudioEntity.Initialise(ped);
     ped->DisablePedSpeech(1);
+}
+
+bool RemotePedHasAnimation(RpClump *clump, CAnimBlendHierarchy *hierarchy)
+{
+    for (CAnimBlendAssociation *association = RpAnimBlendClumpGetFirstAssociation(clump);
+         association; association = RpAnimBlendGetNextAssociation(association)) {
+        if (association->GetAnimHierarchy() == hierarchy)
+            return true;
+    }
+    return false;
+}
+
+AnimationId RemotePedLocomotionAnimation(const SampRemotePed &incoming)
+{
+    const float speed2 = incoming.velocity[0] * incoming.velocity[0] +
+                         incoming.velocity[1] * incoming.velocity[1];
+    if (speed2 > 25.0f)
+        return ANIM_STD_RUNFAST;
+    if (speed2 > 4.0f)
+        return ANIM_STD_RUN;
+    if (speed2 > 0.04f)
+        return ANIM_STD_WALK;
+    return ANIM_STD_IDLE;
+}
+
+bool ApplyRemotePedLocomotion(RpClump *clump, AnimationId animation)
+{
+    CAnimBlendStaticAssociation *association =
+        CAnimManager::GetAnimAssociation(ANIM_STD_PED, animation);
+    if (!association || !association->IsValid())
+        return false;
+    CAnimBlendHierarchy *hierarchy = association->GetAnimHierarchy();
+    if (!hierarchy)
+        return false;
+    if (!RemotePedHasAnimation(clump, hierarchy))
+        CAnimManager::BlendAnimation(clump, ANIM_STD_PED, animation, 4.0f);
+    return true;
+}
+
+enum RemotePedAnimationResult
+{
+    REMOTE_ANIMATION_APPLIED,
+    REMOTE_ANIMATION_PENDING,
+    REMOTE_ANIMATION_INVALID,
+};
+
+RemotePedAnimationResult ApplyRemotePedCustomAnimation(RpClump *clump, RemotePedSlot &slot,
+                                                      const SampRemotePed &incoming)
+{
+    if (incoming.animation == 0 || incoming.animation > kSampAnimationNameCount)
+        return REMOTE_ANIMATION_INVALID;
+    const char *entry = kSampAnimationNames[incoming.animation - 1];
+    const char *colon = strchr(entry, ':');
+    if (!colon || colon == entry || !colon[1])
+        return REMOTE_ANIMATION_INVALID;
+
+    const size_t blockLength = (size_t)(colon - entry);
+    if (blockLength >= 32)
+        return REMOTE_ANIMATION_INVALID;
+    char blockName[32];
+    memcpy(blockName, entry, blockLength);
+    blockName[blockLength] = '\0';
+
+    CAnimBlock *block = CAnimManager::GetAnimationBlock(blockName);
+    if (!block) {
+        static uint16_t lastMissingBlock = 0xFFFF;
+        if (lastMissingBlock != incoming.animation) {
+            lastMissingBlock = incoming.animation;
+            PortLogWarn("game", "remote ped animation %u: block %s not found",
+                        (unsigned)incoming.animation, blockName);
+        }
+        return REMOTE_ANIMATION_INVALID;
+    }
+    if (!block->m_loaded) {
+        const uint32_t now = CTimer::GetTimeInMilliseconds();
+        const int32_t blockIndex = CAnimManager::GetAnimationBlockIndex(blockName);
+        if (blockIndex >= 0 && now - slot.animation_request_ms >= 500) {
+            slot.animation_request_ms = now;
+            CStreaming::RequestAnimations(blockIndex, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
+            PortLogInfo("game", "remote ped animation %u: loading block %s",
+                        (unsigned)incoming.animation, blockName);
+        }
+        return REMOTE_ANIMATION_PENDING;
+    }
+
+    CAnimBlendHierarchy *hierarchy = CAnimManager::GetAnimation(colon + 1, block);
+    if (!hierarchy) {
+        static uint16_t lastMissingAnimation = 0xFFFF;
+        if (lastMissingAnimation != incoming.animation) {
+            lastMissingAnimation = incoming.animation;
+            PortLogWarn("game", "remote ped animation %u: %s not found",
+                        (unsigned)incoming.animation, entry);
+        }
+        return REMOTE_ANIMATION_INVALID;
+    }
+
+    const int32 flags = (incoming.animation_flags & 0x0100) ? ABA_FLAG_ISLOOPED : 0;
+    if (!RemotePedHasAnimation(clump, hierarchy))
+        CAnimManager::BlendAnimation(clump, hierarchy, flags, 4.0f);
+    return REMOTE_ANIMATION_APPLIED;
+}
+
+void UpdateRemotePedAnimation(CPed *ped, RemotePedSlot &slot, const SampRemotePed &incoming)
+{
+    if (!ped || !ped->GetRwObject())
+        return;
+    RpClump *clump = (RpClump *)ped->GetRwObject();
+    if (!RpAnimBlendClumpIsInitialized(clump))
+        return;
+
+    if (incoming.animation != 0) {
+        const RemotePedAnimationResult result =
+            ApplyRemotePedCustomAnimation(clump, slot, incoming);
+        if (result == REMOTE_ANIMATION_APPLIED) {
+            const uint32_t key = 0x10000u | incoming.animation;
+            if (slot.animation_key != key) {
+                slot.animation_key = key;
+                PortLogInfo("game", "remote peds: id=%u animation=%u", (unsigned)incoming.id,
+                            (unsigned)incoming.animation);
+            }
+            return;
+        }
+        if (result == REMOTE_ANIMATION_PENDING)
+            return;
+    }
+
+    const AnimationId locomotion = RemotePedLocomotionAnimation(incoming);
+    if (slot.animation_key == (uint32_t)locomotion)
+        return;
+    if (ApplyRemotePedLocomotion(clump, locomotion))
+        slot.animation_key = (uint32_t)locomotion;
 }
 
 }  // namespace
@@ -3078,6 +3249,7 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                 slot.heading = HeadingFromQuat(incoming.rotation);
                 slot.health = incoming.health;
                 slot.armour = incoming.armour;
+                slot.animation_key = 0xFFFFFFFFu;
                 ped->SetHeading(slot.heading);
                 created++;
             } else {
@@ -3087,6 +3259,7 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                     slot.ped->SetModelIndex((uint32)desired);
                     ConfigureRemotePedVoice(slot.ped);
                     slot.skin = (uint16_t)desired;
+                    slot.animation_key = 0xFFFFFFFFu;
                     slot.ped->m_nHealth = incoming.health > 0.0f ? incoming.health : 100.0f;
                     slot.health = incoming.health;
                     slot.ped->m_nArmour = incoming.armour;
@@ -3117,6 +3290,7 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                     slot.armour = incoming.armour;
                 }
             }
+            UpdateRemotePedAnimation(slot.ped, slot, incoming);
             seen[slot_index] = true;
         }
     }
@@ -3161,9 +3335,16 @@ static void SampleFrameRate()
 // the hang watchdog's line on the game (hang_watchdog.cpp, #4843)
 static void DescribeGameForHang(char *text, unsigned size)
 {
-    snprintf(text, size, "game state %u, frame %u, game time %u ms%s%s", (unsigned)gGameState,
+    const char *stage = __atomic_load_n(&multiplayerStage, __ATOMIC_ACQUIRE);
+    char stageText[96];
+    if (stage)
+        snprintf(stageText, sizeof(stageText), ", multiplayer stage %s", stage);
+    else
+        stageText[0] = '\0';
+    snprintf(text, size, "game state %u, frame %u, game time %u ms%s%s%s", (unsigned)gGameState,
              (unsigned)CTimer::m_FrameCounter, (unsigned)CTimer::m_snTimeInMilliseconds,
-             FrontEndMenuManager.m_field5c ? ", in the menu" : "", CLoadingScreen::IsActive() ? ", loading" : "");
+             FrontEndMenuManager.m_field5c ? ", in the menu" : "",
+             CLoadingScreen::IsActive() ? ", loading" : "", stageText);
 }
 
 // A crash prints the game state and a backtrace to stderr (no Windows crash dialog to fall back on).

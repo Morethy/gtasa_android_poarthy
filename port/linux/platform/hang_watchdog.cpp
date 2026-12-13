@@ -29,6 +29,7 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <time.h>
+#include <unwind.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -77,11 +78,30 @@ struct Capture
 Capture capture;
 int captureSignal;
 
+struct UnwindCapture
+{
+    int count;
+};
+
+_Unwind_Reason_Code CaptureUnwindFrame(struct _Unwind_Context *context, void *argument)
+{
+    UnwindCapture *state = (UnwindCapture *)argument;
+    uintptr_t address = (uintptr_t)_Unwind_GetIP(context);
+    if (address && state->count < MAX_FRAMES)
+        capture.frames[state->count++] = (void *)address;
+    return state->count >= MAX_FRAMES ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+
 void CaptureHandler(int)
 {
     int saved = errno;
     if (__atomic_load_n(&capture.tid, __ATOMIC_ACQUIRE) == CurrentTid()) {
         int count = backtrace(capture.frames, MAX_FRAMES);
+        if (count <= 0) {
+            UnwindCapture state = {0};
+            _Unwind_Backtrace(CaptureUnwindFrame, &state);
+            count = state.count;
+        }
         __atomic_store_n(&capture.count, count, __ATOMIC_RELEASE);
     }
     errno = saved;

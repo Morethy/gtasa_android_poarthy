@@ -36,6 +36,10 @@ struct RemotePlayer {
     float armour = 0.0f;
     uint16_t weapon = 0;
     uint16_t animation = 0;
+    uint16_t animation_flags = 0;
+    bool in_vehicle = false;
+    uint16_t vehicle_id = 0xFFFF;
+    uint8_t seat = 0;
     uint64_t last_seen_ms = 0;
 };
 
@@ -44,6 +48,9 @@ struct RemoteVehicle {
     int32_t model = -1;
     float position[3] = {};
     float rotation[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    float right[3] = {0.0f, 0.0f, 0.0f};
+    float forward[3] = {0.0f, 0.0f, 0.0f};
+    bool has_basis = false;
     float velocity[3] = {};
     float health = 1000.0f;
     uint8_t colour1 = 0xFF;

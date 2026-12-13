@@ -167,6 +167,7 @@ bool parse_remote_player(const std::vector<uint8_t>& payload, uint16_t local_id,
         if (!reader.read_u32(animation))
             return false;
         player.animation = static_cast<uint16_t>(animation & 0xFFFF);
+        player.animation_flags = static_cast<uint16_t>(animation >> 16);
     }
 
     player.last_seen_ms = steady_ms();
@@ -1410,6 +1411,38 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 }
                 PortLogInfo("samp", "RPC 166 player death id=%u", (unsigned)dead);
             }
+        } else if (rpc_id == 26) {
+            uint16_t entering = 0xFFFF;
+            uint16_t vehicle_id = 0xFFFF;
+            uint8_t passenger = 0;
+            if (reader.read_u16(entering) && reader.read_u16(vehicle_id) &&
+                reader.read_u8(passenger) && entering != player_id) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                RemotePlayer& remote = remote_players_[entering];
+                remote.id = entering;
+                remote.in_vehicle = true;
+                remote.vehicle_id = vehicle_id;
+                remote.seat = passenger;
+                remote.has_sync = false;
+                remote.last_seen_ms = steady_ms();
+                PortLogInfo("samp", "RPC 26 player enter vehicle player=%u vehicle=%u seat=%u",
+                            (unsigned)entering, (unsigned)vehicle_id, (unsigned)passenger);
+            }
+        } else if (rpc_id == 154) {
+            uint16_t exiting = 0xFFFF;
+            uint16_t vehicle_id = 0xFFFF;
+            if (reader.read_u16(exiting) && reader.read_u16(vehicle_id) &&
+                exiting != player_id) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto entry = remote_players_.find(exiting);
+                if (entry != remote_players_.end()) {
+                    entry->second.in_vehicle = false;
+                    entry->second.vehicle_id = 0xFFFF;
+                    entry->second.seat = 0;
+                }
+                PortLogInfo("samp", "RPC 154 player exit vehicle player=%u vehicle=%u",
+                            (unsigned)exiting, (unsigned)vehicle_id);
+            }
         } else if (rpc_id == 130) {
             uint8_t reason = 0xFF;
             const bool read = reader.read_u8(reason);
@@ -1767,6 +1800,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                         vehicle.rotation[1] = y;
                                         vehicle.rotation[2] = z;
                                         vehicle.rotation[3] = w;
+                                        vehicle.has_basis = false;
                                         vehicle.health = static_cast<float>(car_health);
                                         vehicle.siren = has_siren ? 1 : 0;
                                         if (has_trailer)
@@ -1818,6 +1852,20 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                             vehicle.position[index] = position[index];
                                             vehicle.velocity[index] = velocity[index];
                                         }
+                                        const float right_length = std::sqrt(
+                                            roll[0] * roll[0] + roll[1] * roll[1] + roll[2] * roll[2]);
+                                        const float forward_length = std::sqrt(
+                                            direction[0] * direction[0] +
+                                            direction[1] * direction[1] +
+                                            direction[2] * direction[2]);
+                                        if (std::isfinite(right_length) && std::isfinite(forward_length) &&
+                                            right_length > 0.001f && forward_length > 0.001f) {
+                                            for (int index = 0; index < 3; ++index) {
+                                                vehicle.right[index] = roll[index] / right_length;
+                                                vehicle.forward[index] = direction[index] / forward_length;
+                                            }
+                                            vehicle.has_basis = true;
+                                        }
                                         vehicle.health = health;
                                         vehicle.last_seen_ms = steady_ms();
                                     }
@@ -1863,6 +1911,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                         vehicle.rotation[1] = y;
                                         vehicle.rotation[2] = z;
                                         vehicle.rotation[3] = w;
+                                        vehicle.has_basis = false;
                                         vehicle.last_seen_ms = steady_ms();
                                     }
                                 }
@@ -1890,6 +1939,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                 (void)weapon;
                                 (void)health;
                                 (void)armour;
+                                (void)position;
                                 if (!valid) {
                                     PortLogWarn("samp", "passenger sync 211 parse failed (%zu bytes)",
                                                 packet.payload.size());
@@ -1902,10 +1952,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                     }
                                     auto entry = remote_vehicles_.find(vehicle_id);
                                     if (entry != remote_vehicles_.end()) {
-                                        RemoteVehicle& vehicle = entry->second;
-                                        for (int index = 0; index < 3; ++index)
-                                            vehicle.position[index] = position[index];
-                                        vehicle.last_seen_ms = steady_ms();
+                                        entry->second.last_seen_ms = steady_ms();
                                     }
                                 }
                             } else if (packet_id == 32 || packet_id == 33) {

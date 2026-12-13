@@ -789,3 +789,42 @@ Build: commit `7d19d3797`, protocol test run `49064997807` success, APK run
 `49065145235`, APK `GTA-SA-Port-1.1.34-touch.apk` sha256
 `753ec706126dcc61405580ab20afcbd16d99e7e2a34bd13435749a948f318e79`,
 copied to `/sdcard/GTA-SA-Port-1.1.34-touch.apk`.
+
+## Remote sync and hang diagnosis (2026-12-13, 1.1.35)
+
+Latest 1.1.34 session stopped logging on the main thread at `191551.179`:
+`remote vehicles: active=30 incoming=30 created=0`, `remote players: 7 synced
+of 509 joined`. RPC 165 removed vehicle `id=183` at `191551.159`; packets kept
+arriving until `191561`, and `GameActivity.onPause` reached the app at
+`191557.258`. The hang report
+`hang-20261213-081332.txt` shows no watchdog progress for 10.8 s (game state 9,
+frame 4941, game time 151117 ms), with the SDLThread busy.
+
+Changes in 1.1.35:
+
+- Remote-vehicle removal now calls `CCarCtrl::RemoveFromInterestingVehicleList`,
+  `CWorld::Remove`, and `CWorld::RemoveReferencesToDeletedObject` before
+  `delete`; remote-ped removal now calls
+  `CWorld::RemoveReferencesToDeletedObject` before `CPopulation::RemovePed`.
+- JNI marks the current multiplayer frame stage (`remote vehicles`,
+  `remote objects`, `spawn/world`, `local snapshot`, `remote peds`,
+  `player state`, `frame done`); hang reports append `multiplayer stage ...`.
+  `hang_watchdog.cpp` also tries `_Unwind_Backtrace` when `backtrace()` returns
+  no frames.
+- Packet 209 now stores the synced right/forward basis; the vehicle transform
+  uses it (normalised and orthogonalised) and falls back to the quaternion.
+  Packet 200/210 quaternion updates clear the basis.
+- Packet 211 only refreshes vehicle `last_seen`; it no longer drives the vehicle
+  position. Its SA-MP layout is unchanged.
+- RPC 26/154 set remote-player occupancy; in-vehicle remote peds are hidden so
+  the vehicle is visible without a standing ped.
+- Packet 207 animation flags are stored; a generated 1844-entry 0.3.7 animation
+  table (`port/linux/platform/samp_animation_names.h`) is being used for custom
+  SA-MP animation IDs, with velocity-based idle/walk/run fallback.
+
+App version 1.1.35 (versionCode 58), `PORT_VERSION "1.1.35-touch"`.
+Host unit test: `UNIT_OK`.
+
+Pending: compile the Android APK, install it, join as `Axios`, and inspect the
+new stage marker, remote animations, vehicle orientation, and whether the
+post-login hang/detection remain.
