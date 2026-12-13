@@ -491,6 +491,19 @@ void CStreaming::RetryLoadFile(int32 ch)
         {
         case STATUS_ERROR:
             ms_channel[ch].attempts++;
+#if defined(PLATFORM_LINUX)
+            if (ms_channel[ch].attempts > 32)
+            {
+                fprintf(stderr, "cdstream: channel %d failed %d reads at posn %d size %d, skipping\n",
+                        ch, ms_channel[ch].attempts, ms_channel[ch].loadStart, ms_channel[ch].loadSize);
+                for (int32 i = 0; i < NUM_STREAMING_CHANNEL_MODELS; i++)
+                    ms_channel[ch].currentLoading[i] = -1;
+                ms_channel[ch].status = STATUS_IDLE;
+                ms_bLoadingBigModel = false;
+                ms_channelError = -1;
+                break;
+            }
+#endif
             cdStreamStatus = CdStreamGetStatus(ch);
             if (cdStreamStatus == CDSTREAM_STATUS_READING)
             {

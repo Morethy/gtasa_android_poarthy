@@ -78,8 +78,11 @@ void *ReaderMain(void *)
                 continue;
             if (got <= 0) {
                 // PC's ReadFile succeeds at the end of the file with fewer bytes: only a failure is an error
-                if (got < 0)
+                if (got < 0) {
                     error = CDSTREAM_STATUS_READ_ERROR;
+                    fprintf(stderr, "cdstream: pread fd=%d offset=%lld bytes=%zu failed: %s\n",
+                            file, (long long)(offset + total), bytes - total, strerror(errno));
+                }
                 break;
             }
             total += (size_t)got;

@@ -2188,6 +2188,22 @@ const char *FindSpecialPedModelName(int skin)
     return NULL;
 }
 
+bool IsModelRequestable(int model)
+{
+    if (model < 0 || model >= NUM_MODEL_INFOS)
+        return false;
+    if (!CStreaming::IsObjectInCdImage(model))
+        return false;
+    CBaseModelInfo *modelInfo = CModelInfo::GetModelInfo(model);
+    if (!modelInfo)
+        return false;
+    const int32 txd = modelInfo->GetTexDictionary();
+    if (txd >= 0 && !CStreaming::HasModelLoaded(txd + RESOURCE_ID_TXD) &&
+        !CStreaming::IsObjectInCdImage(txd + RESOURCE_ID_TXD))
+        return false;
+    return true;
+}
+
 bool EnsurePedModelLoaded(int model)
 {
     if (model < 0 || model > 311)
@@ -2197,6 +2213,8 @@ bool EnsurePedModelLoaded(int model)
         return false;
     if (CStreaming::HasModelLoaded(model))
         return true;
+    if (!IsModelRequestable(model))
+        return false;
     CStreaming::RequestModel((uint32)model, STRFLAG_FORCE_LOAD | STRFLAG_DONTDELETE);
     CStreaming::LoadAllRequestedModels(false);
     return CStreaming::HasModelLoaded(model);
@@ -2325,6 +2343,8 @@ bool EnsureVehicleModelLoaded(int model)
         return false;
     if (CStreaming::HasModelLoaded(model))
         return true;
+    if (!IsModelRequestable(model))
+        return false;
     CStreaming::RequestModel(model, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
     return false;
 }
@@ -2419,8 +2439,10 @@ bool IsRemoteObjectModelUsable(int model)
     if (!modelInfo || !modelInfo->HasColModel())
         return false;
     const uint8 type = modelInfo->GetModelType();
-    return type == MI_TYPE_ATOMIC || type == MI_TYPE_TIME || type == MI_TYPE_CLUMP ||
-           type == MI_TYPE_LOD;
+    if (type != MI_TYPE_ATOMIC && type != MI_TYPE_TIME && type != MI_TYPE_CLUMP &&
+        type != MI_TYPE_LOD)
+        return false;
+    return IsModelRequestable(model);
 }
 
 void RemoveRemoteObject(RemoteObjectSlot &slot)
@@ -3081,6 +3103,8 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
         if (created >= 4)
             break;
         const SampRemoteVehicle &incoming = *candidates[index].remote;
+        if (!IsModelRequestable(incoming.model))
+            continue;
         if (!EnsureVehicleModelLoaded(incoming.model)) {
             priority_requests++;
             continue;
