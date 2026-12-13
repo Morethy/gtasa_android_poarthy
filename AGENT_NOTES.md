@@ -836,3 +836,43 @@ Device test: install 1.1.35, join as `Axios`, and inspect the new
 `multiplayer stage` line if the hang watchdog fires, remote-player animations,
 unoccupied vehicle orientation, occupant visibility, and whether the
 post-login detection/hang remain.
+
+## Invalid streaming requests and hang fix (2026-12-13, 1.1.36)
+
+The 1.1.35 skin/spawn test froze immediately after a server spawn with remote
+players. `hang-20261213-092405.txt` reports `multiplayer stage remote vehicles`
+and the main thread in `PortSampUpdateRemoteVehicles` ->
+`CStreaming::LoadAllRequestedModels(true)` -> `FlushChannels` ->
+`ProcessLoadingChannel` -> `RetryLoadFile` -> `CdStreamGetStatus`, with the CD
+reader thread waiting on an empty queue. The same stack appeared earlier at
+`remote peds`; both follow a server skin that is not in the streaming images:
+`skin model 292 not loaded for id=541, using 7` (`293`, `294`, `299`, and
+special skin `2` also occur). `EnsurePedModelLoaded` called `RequestModel` on
+those IDs anyway. A model without CD data gets selected by
+`GetNextFileOnCd` with position 0, and the resulting read/retry stuck the main
+thread.
+
+Changes in 1.1.36:
+
+- `EnsurePedModelLoaded`, `EnsureVehicleModelLoaded`, and remote-object
+  candidates now require `CStreaming::IsObjectInCdImage(model)` and, when the
+  TXD is not loaded, CD data for the model's TXD before requesting anything.
+  Missing server skins fall back to model 7 without entering the streaming
+  request list; missing vehicle/object models are skipped.
+- `RetryLoadFile` bounds a failing channel at 32 attempts. On the limit it logs
+  `cdstream: channel ... skipping`, clears that channel's loading entries and
+  `ms_channelError`, so a bad read cannot freeze the main thread.
+  `cdstream_linux.cpp` logs the failed `pread` fd/offset/size/errno.
+
+App version 1.1.36 (versionCode 59), `PORT_VERSION "1.1.36-touch"`.
+Host unit test unaffected; Android CI compiles the port.
+
+Build: commit `0f090c2a7`, APK run `49078393506`, APK
+`GTA-SA-Port-1.1.36-touch.apk` sha256
+`43463f45610e6da90d1378335362589d01355c06a2a68d4bdb58102db13ff28b`,
+copied to `/sdcard/GTA-SA-Port-1.1.36-touch.apk`.
+
+Device test: install 1.1.36, join as `Axios`, change the account skin/spawn,
+and confirm the freeze no longer occurs and remote entities still appear. If a
+hang remains, collect `hang-*.txt` and the `cdstream:` log lines; they name the
+failing read and channel.
