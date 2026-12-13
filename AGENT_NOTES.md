@@ -570,3 +570,44 @@ Device test: install 1.1.29, join as `Axios`, and check `port.log` for
 `pre-allow player sync 2`, `3`, `25`, ... continuing every 100 ms, followed by
 welcome/`allow=2` without `First login into the server.` or
 `It appears that you're using RakSAMP.` Then try `/sleep`.
+
+## 1.1.30: slow pre-allow sync to 2 Hz after a 3 s wait
+
+1.1.29 finally reached welcome, RPC 129 `allow=2`, account skin 93, main spawn,
+commands, and remote vehicles/players, but the server still sent
+`It appears that you're using RakSAMP.` and slept the player. The detection
+arrived at `181980.257`, exactly 12.715 s after the first pre-allow sync at
+`181967.542` and right after the **128th** 100 ms sync. The server also sent
+`Welcome {C60000}Axios{FFFFFF}!` at `181980.469` and `allow=2` at `181981.317`;
+the user answered dialog id=1 at `181981.932`, but the sleep was already
+applied. `1.1.26` had the same ~12.7 s RakSAMP detection on 100 ms syncs;
+`1.1.27` (one sync) and `1.1.28` (two syncs) were never detected, so the
+trigger is the stream of repeated pre-spawn syncs, not the welcome/dialog.
+
+`MN-RakSAMP` confirms the real-client shape: it never sends on-foot sync
+before spawn; it sends only RequestClass, then RequestSpawn (129) + Spawn (52)
+on the login chat, and starts sync after `ScrTogglePlayerSpectating` clears.
+It reads the server rates from RPC 139 `InitGame`; the official capture's
+values are onfoot/incar/firing = 40 and multiplier = 2 (the official client
+adds the player count to the base rate and suppresses identical data for
+500 ms).
+
+1.1.30 therefore:
+
+- starts pre-allow sync only 3 s after the auto-login note (previously it
+  started immediately and repeated every 100 ms);
+- sends it every 500 ms, capped at 60, so a 14 s login wait uses ~22 syncs,
+  far below the observed 128-sync trigger;
+- keeps the first RPC 52 + stats + sync datagram, the reliable-ordered RPC 52,
+  and the w-first quaternion from 1.1.29;
+- leaves post-allow sync unchanged (immediate, then change-driven at 100 ms).
+
+App version 1.1.30 (versionCode 53), `PORT_VERSION "1.1.30-touch"`.
+Host unit test: `UNIT_OK`.
+
+Device test: install 1.1.30, join as `Axios`, and check `port.log` for
+`RPC 52 spawn notification sent with stats and sync`, then
+`pre-allow player sync` at 500 ms intervals starting ~3 s after the note,
+`RPC 129 spawn response ... allow=2`, and `Welcome` **without**
+`It appears that you're using RakSAMP.` Then move, try `/sleep`, and confirm
+the player is not asleep.
