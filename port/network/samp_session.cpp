@@ -87,6 +87,14 @@ float percent_from_nibble(uint8_t value) {
     return static_cast<float>(value) * 7.0f;
 }
 
+uint8_t percent_byte(float value) {
+    if (!(value > 0.0f))
+        return 0;
+    if (value > 255.0f)
+        value = 255.0f;
+    return static_cast<uint8_t>(value);
+}
+
 void heading_degrees_to_quat(float heading, float* rotation) {
     const float half = heading * 0.017453292519943295f * 0.5f;
     rotation[0] = 0.0f;
@@ -308,6 +316,22 @@ void Session::send_chat(const std::string& message) {
 void Session::set_player_state(const PlayerState& state) {
     std::lock_guard<std::mutex> lock(mutex_);
     player_ = state;
+    if (state.valid && state.in_vehicle && state.vehicle_id != 0xFFFF &&
+        state.vehicle_seat == 0) {
+        auto entry = remote_vehicles_.find(state.vehicle_id);
+        if (entry != remote_vehicles_.end()) {
+            RemoteVehicle& vehicle = entry->second;
+            for (int index = 0; index < 3; ++index) {
+                vehicle.position[index] = state.vehicle_position[index];
+                vehicle.velocity[index] = state.vehicle_velocity[index];
+            }
+            for (int index = 0; index < 4; ++index)
+                vehicle.rotation[index] = state.vehicle_rotation[index];
+            vehicle.has_basis = false;
+            vehicle.health = state.vehicle_health;
+            vehicle.siren = state.vehicle_siren;
+        }
+    }
     if (state.valid && state.health > 0.0f) {
         death_pending_ = false;
         death_notified_ = false;
@@ -533,6 +557,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     uint64_t tx_raw_count = 0;
     uint64_t rx_raw_count = 0;
     uint64_t sync_sent = 0;
+    uint64_t vehicle_sync_sent = 0;
     uint64_t rpc_count = 0;
     uint8_t check_replies = 0;
     uint64_t check_base_ms = 0;
@@ -540,6 +565,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     PlayerState last_sync_state;
     bool have_last_sync_state = false;
     bool post_allow_sync_sent = false;
+    bool sent_in_vehicle = false;
+    uint16_t sent_vehicle_id = 0xFFFF;
+    uint8_t sent_vehicle_seat = 0;
 
     auto send_raw = [&](const std::vector<uint8_t>& packet) {
         const uint8_t first = packet.empty() ? 0 : packet[0];
@@ -622,7 +650,6 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 value = 255.0f;
             return static_cast<uint8_t>(value);
         };
-
         BitWriter writer;
         writer.write_u8(207);
         writer.write_u16(0);
@@ -664,7 +691,102 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         return packet;
     };
 
+    auto make_vehicle_sync = [&](const PlayerState& state) {
+        float rotation[4] = {
+            state.vehicle_rotation[0],
+            state.vehicle_rotation[1],
+            state.vehicle_rotation[2],
+            state.vehicle_rotation[3],
+        };
+        const float length = std::sqrt(rotation[0] * rotation[0] +
+                                       rotation[1] * rotation[1] +
+                                       rotation[2] * rotation[2] +
+                                       rotation[3] * rotation[3]);
+        if (length < 0.0001f) {
+            rotation[0] = rotation[1] = rotation[2] = 0.0f;
+            rotation[3] = 1.0f;
+        } else {
+            for (float& value : rotation)
+                value /= length;
+        }
+
+        BitWriter writer;
+        writer.write_u8(200);
+        writer.write_u16(state.vehicle_id);
+        writer.write_u16(0);
+        writer.write_u16(0);
+        writer.write_u16(0);
+        writer.write_float(rotation[0]);
+        writer.write_float(rotation[1]);
+        writer.write_float(rotation[2]);
+        writer.write_float(rotation[3]);
+        writer.write_float(state.vehicle_position[0]);
+        writer.write_float(state.vehicle_position[1]);
+        writer.write_float(state.vehicle_position[2]);
+        writer.write_float(state.vehicle_velocity[0]);
+        writer.write_float(state.vehicle_velocity[1]);
+        writer.write_float(state.vehicle_velocity[2]);
+        writer.write_float(state.vehicle_health);
+        writer.write_u8(percent_byte(state.health));
+        writer.write_u8(percent_byte(state.armour));
+        writer.write_u8(0);
+        writer.write_u8(state.vehicle_siren ? 1 : 0);
+        writer.write_u8(0);
+        writer.write_u16(0xFFFF);
+        writer.write_float(0.0f);
+        vehicle_sync_sent++;
+        if (vehicle_sync_sent == 1 || vehicle_sync_sent % 100 == 0) {
+            PortLogInfo("samp",
+                        "vehicle sync #%llu id=%u pos=%.2f %.2f %.2f health=%.0f",
+                        (unsigned long long)vehicle_sync_sent, (unsigned)state.vehicle_id,
+                        state.vehicle_position[0], state.vehicle_position[1],
+                        state.vehicle_position[2], state.vehicle_health);
+        }
+        OutgoingPacket packet;
+        packet.message = message++;
+        packet.reliability = kUnreliableSequenced;
+        packet.channel = 0;
+        packet.ordering = rpc_order++;
+        packet.payload = writer.data();
+        return packet;
+    };
+
+    auto make_passenger_sync = [&](const PlayerState& state) {
+        BitWriter writer;
+        writer.write_u8(211);
+        writer.write_u16(state.vehicle_id);
+        writer.write_u8(static_cast<uint8_t>(state.vehicle_seat & 0x3F));
+        writer.write_u8(0);
+        writer.write_u8(percent_byte(state.health));
+        writer.write_u8(percent_byte(state.armour));
+        writer.write_u16(0);
+        writer.write_u16(0);
+        writer.write_u16(0);
+        writer.write_float(state.position[0]);
+        writer.write_float(state.position[1]);
+        writer.write_float(state.position[2]);
+        vehicle_sync_sent++;
+        if (vehicle_sync_sent == 1 || vehicle_sync_sent % 100 == 0) {
+            PortLogInfo("samp", "passenger sync #%llu id=%u seat=%u pos=%.2f %.2f %.2f",
+                        (unsigned long long)vehicle_sync_sent, (unsigned)state.vehicle_id,
+                        (unsigned)state.vehicle_seat, state.position[0], state.position[1],
+                        state.position[2]);
+        }
+        OutgoingPacket packet;
+        packet.message = message++;
+        packet.reliability = kUnreliableSequenced;
+        packet.channel = 1;
+        packet.ordering = sync_order++;
+        packet.payload = writer.data();
+        return packet;
+    };
+
     auto send_sync = [&](const PlayerState& state) {
+        if (state.in_vehicle && state.vehicle_id != 0xFFFF) {
+            if (state.vehicle_seat == 0)
+                return send_raw(build_datagram({make_vehicle_sync(state)}));
+            return send_raw(build_datagram({make_passenger_sync(state)}));
+        }
         return send_raw(build_datagram({make_sync(state)}));
     };
 
@@ -692,16 +814,28 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     auto sync_state_changed = [](const PlayerState& left, const PlayerState& right) {
         if (left.valid != right.valid)
             return true;
+        if (left.in_vehicle != right.in_vehicle || left.vehicle_id != right.vehicle_id ||
+            left.vehicle_seat != right.vehicle_seat)
+            return true;
         for (int index = 0; index < 3; ++index) {
             if (std::fabs(left.position[index] - right.position[index]) > 0.001f)
                 return true;
             if (std::fabs(left.velocity[index] - right.velocity[index]) > 0.01f)
                 return true;
+            if (std::fabs(left.vehicle_position[index] - right.vehicle_position[index]) > 0.001f)
+                return true;
+            if (std::fabs(left.vehicle_velocity[index] - right.vehicle_velocity[index]) > 0.01f)
+                return true;
         }
         for (int index = 0; index < 4; ++index) {
             if (std::fabs(left.rotation[index] - right.rotation[index]) > 0.001f)
                 return true;
+            if (left.in_vehicle &&
+                std::fabs(left.vehicle_rotation[index] - right.vehicle_rotation[index]) > 0.001f)
+                return true;
         }
+        if (left.in_vehicle && std::fabs(left.vehicle_health - right.vehicle_health) > 0.01f)
+            return true;
         return std::fabs(left.health - right.health) > 0.01f ||
                std::fabs(left.armour - right.armour) > 0.01f;
     };
@@ -1170,6 +1304,41 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 remote_vehicles_.erase(vehicle_id);
                 PortLogInfo("samp", "RPC 165 vehicle remove id=%u", (unsigned)vehicle_id);
+            }
+        } else if (rpc_id == 24) {
+            uint16_t vehicle_id = 0xFFFF;
+            uint8_t params[16] = {};
+            bool valid = reader.read_u16(vehicle_id);
+            for (int index = 0; valid && index < 16; ++index)
+                valid = reader.read_u8(params[index]);
+            if (!valid) {
+                PortLogWarn("samp", "RPC 24 vehicle params could not be parsed");
+            } else {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto entry = remote_vehicles_.find(vehicle_id);
+                if (entry != remote_vehicles_.end()) {
+                    RemoteVehicle& vehicle = entry->second;
+                    vehicle.engine_state = params[0] != 0 ? 1 : 0;
+                    vehicle.light_state = params[1] != 0 ? 1 : 0;
+                    if (params[3] == 0 || params[3] == 1)
+                        vehicle.doors_locked = params[3];
+                    PortLogInfo("samp",
+                                "RPC 24 vehicle %u engine=%u light=%u doors=%u",
+                                (unsigned)vehicle_id, (unsigned)params[0], (unsigned)params[1],
+                                (unsigned)params[3]);
+                }
+            }
+        } else if (rpc_id == 161) {
+            uint16_t vehicle_id = 0xFFFF;
+            uint8_t objective = 0;
+            uint8_t doors_locked = 0;
+            if (reader.read_u16(vehicle_id) && reader.read_u8(objective) &&
+                reader.read_u8(doors_locked)) {
+                (void)objective;
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto entry = remote_vehicles_.find(vehicle_id);
+                if (entry != remote_vehicles_.end())
+                    entry->second.doors_locked = doors_locked != 0 ? 1 : 0;
             }
         } else if (rpc_id == 159) {
             uint16_t vehicle_id = 0xFFFF;
@@ -2157,6 +2326,36 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         }
 
         PlayerState state = current_spawn_state();
+        if (spawned && state.valid) {
+            const bool in_vehicle = state.in_vehicle && state.vehicle_id != 0xFFFF;
+            const bool seat_changed =
+                in_vehicle && (state.vehicle_id != sent_vehicle_id ||
+                               state.vehicle_seat != sent_vehicle_seat);
+            if (in_vehicle != sent_in_vehicle || seat_changed) {
+                BitWriter body;
+                if (in_vehicle) {
+                    body.write_u16(state.vehicle_id);
+                    body.write_u8(state.vehicle_seat == 0 ? 0 : 1);
+                    if (!send_rpc(26, body.data(), static_cast<uint32_t>(body.bit_size()))) {
+                        finish("cannot send enter vehicle");
+                        return;
+                    }
+                    PortLogInfo("samp", "enter vehicle id=%u passenger=%d",
+                                (unsigned)state.vehicle_id, state.vehicle_seat == 0 ? 0 : 1);
+                } else {
+                    body.write_u16(sent_vehicle_id);
+                    if (!send_rpc(154, body.data(), static_cast<uint32_t>(body.bit_size()))) {
+                        finish("cannot send exit vehicle");
+                        return;
+                    }
+                    PortLogInfo("samp", "exit vehicle id=%u", (unsigned)sent_vehicle_id);
+                }
+                sent_in_vehicle = in_vehicle;
+                sent_vehicle_id = in_vehicle ? state.vehicle_id : 0xFFFF;
+                sent_vehicle_seat = in_vehicle ? state.vehicle_seat : 0;
+                last_sync = now;
+            }
+        }
         const bool state_changed =
             !have_last_sync_state || sync_state_changed(state, last_sync_state);
         const bool pre_allow_started = login_noted &&
@@ -2166,11 +2365,13 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         const bool pre_allow_due = pre_allow && pre_allow_syncs < 60 &&
             (pre_allow_syncs == 0 ||
              (now - last_sync >= std::chrono::milliseconds(500)));
+        const bool vehicle_refresh = state.in_vehicle && spawned &&
+            now - last_sync >= std::chrono::milliseconds(500);
         const bool sync_window = pre_allow_due ||
             (spawned && state.valid && spawn_applied_.load() &&
              (!post_allow_sync_sent ||
               (now - last_sync >= std::chrono::milliseconds(100) &&
-               state_changed)));
+               (state_changed || vehicle_refresh))));
         if (sync_window) {
             if (!send_sync(state)) {
                 finish("cannot send player sync");

@@ -59,6 +59,9 @@ struct RemoteVehicle {
     uint8_t paint_job = 0;
     uint8_t siren = 0;
     uint16_t trailer = 0xFFFF;
+    uint8_t engine_state = 0xFF;
+    uint8_t light_state = 0xFF;
+    uint8_t doors_locked = 0xFF;
     uint64_t last_seen_ms = 0;
 };
 
@@ -69,6 +72,14 @@ struct PlayerState {
     float health = 0.0f;
     float armour = 0.0f;
     bool valid = false;
+    bool in_vehicle = false;
+    uint16_t vehicle_id = 0xFFFF;
+    uint8_t vehicle_seat = 0;
+    float vehicle_position[3] = {};
+    float vehicle_velocity[3] = {};
+    float vehicle_rotation[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    float vehicle_health = 1000.0f;
+    uint8_t vehicle_siren = 0;
 };
 
 struct RemoteObject {

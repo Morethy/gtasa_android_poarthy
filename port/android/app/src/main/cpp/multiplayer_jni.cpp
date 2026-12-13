@@ -99,6 +99,9 @@ extern "C" void PortMultiplayerFrame() {
         remote.paint_job = vehicle.paint_job;
         remote.siren = vehicle.siren;
         remote.trailer = vehicle.trailer;
+        remote.engine_state = vehicle.engine_state;
+        remote.light_state = vehicle.light_state;
+        remote.doors_locked = vehicle.doors_locked;
         remote_vehicle_data.push_back(remote);
     }
     if (have_focus) {
@@ -233,6 +236,20 @@ extern "C" void PortMultiplayerFrame() {
         state.rotation[index] = snapshot[index + 6];
     state.health = snapshot[10];
     state.armour = snapshot[11];
+    SampLocalVehicle local_vehicle = {};
+    if (PortSampGetLocalVehicle(&local_vehicle)) {
+        state.in_vehicle = true;
+        state.vehicle_id = local_vehicle.id;
+        state.vehicle_seat = local_vehicle.seat;
+        for (int index = 0; index < 3; ++index) {
+            state.vehicle_position[index] = local_vehicle.position[index];
+            state.vehicle_velocity[index] = local_vehicle.velocity[index];
+        }
+        for (int index = 0; index < 4; ++index)
+            state.vehicle_rotation[index] = local_vehicle.rotation[index];
+        state.vehicle_health = local_vehicle.health;
+        state.vehicle_siren = local_vehicle.siren;
+    }
     if (PortLocalPlayerIsDead()) {
         state.valid = false;
         unsigned reason = PortLocalPlayerDeathReason();

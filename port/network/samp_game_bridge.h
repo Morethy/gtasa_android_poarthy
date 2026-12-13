@@ -34,6 +34,9 @@ typedef struct SampRemoteVehicle {
     uint8_t paint_job;
     uint8_t siren;
     uint16_t trailer;
+    uint8_t engine_state;
+    uint8_t light_state;
+    uint8_t doors_locked;
 } SampRemoteVehicle;
 
 typedef struct SampRemoteObject {
@@ -81,6 +84,17 @@ typedef struct SampWorldState {
     int wanted;
 } SampWorldState;
 
+typedef struct SampLocalVehicle {
+    uint16_t id;
+    uint8_t seat;
+    float position[3];
+    float velocity[3];
+    float rotation[4];
+    float health;
+    uint8_t siren;
+    uint16_t trailer;
+} SampLocalVehicle;
+
 void PortSampNoteStage(const char* stage);
 int PortSampApplySpawn(float x, float y, float z, float heading_degrees, int skin,
                        const int* weapons, const int* ammo);
@@ -93,6 +107,7 @@ void PortSampClearRemoteVehicles(void);
 void PortSampUpdateRemoteObjects(const SampRemoteObject* objects, int count,
                                  const float* focus_position);
 void PortSampClearRemoteObjects(void);
+int PortSampGetLocalVehicle(SampLocalVehicle* vehicle);
 
 #ifdef __cplusplus
 }
