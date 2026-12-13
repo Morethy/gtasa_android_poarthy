@@ -445,3 +445,42 @@ Build: commit `d8ce5cfa1`, CI run `49041787635`, APK
 `GTA-SA-Port-1.1.26-touch.apk` sha256
 `54c1c5d6de6f915b3bb94d416d9f5a6408649c6e2a570acb346a4dc19731f9bd`,
 copied to `/sdcard/GTA-SA-Port-1.1.26-touch.apk`.
+
+## 1.1.27: match official sync cadence; route slash commands via RPC 50
+
+1.1.26 unblocked welcome/allow, but the server then sent:
+`It appears that you're using RakSAMP.` / `You will be automatically put to
+sleep and you cannot get out from asleep mode.` ~12.7 s after the pre-allow
+sync started. It also sent the mandatory-launcher dialog (`RPC 61 id=1`).
+The official 16:57 capture had one pre-allow sync (RPC 52 + `0xCF` in the same
+datagram) and the port was sending one every 100 ms while stationary. The
+installer `/sdcard/Download/AGSAL Installer.exe` is NSIS -> 7z `TheGame.ag`
+with `Launcher.exe`, `samp.dll`, and the game; its strings show no RakSAMP
+token or server launcher handshake. The Android package `ir.arsacia.sa` also
+has no token passed to the SA-MP server (`ASLHelper` only does APK updates and
+emulator checks). The sync-rate difference is the remaining likely trigger.
+
+1.1.27 therefore:
+
+- sends exactly one pre-allow sync after the spawn request; it no longer
+  repeats while waiting for `allow`;
+- after allow, sends the first sync immediately, then only when position,
+  velocity, rotation, health, or armour changes (100 ms minimum interval),
+  matching the official client's change-driven cadence;
+- resets the one-shot pre-allow flag if the spawn request is cancelled or a
+  dialog forces a new class request;
+- routes chat beginning with `/` through RPC 50, body = 32-bit string length
+  + command bytes, as the official client does; normal chat stays RPC 101.
+
+App version 1.1.27 (versionCode 50), `PORT_VERSION "1.1.27-touch"`.
+Host unit test: `UNIT_OK`.
+
+Build: commit `213d1281f`, CI run `49046916644`, APK
+`GTA-SA-Port-1.1.27-touch.apk` sha256
+`9d05a3fce819cb0c881d93df7f4ca8b0f005ccae39077d6c4ac375ee962487ad`,
+copied to `/sdcard/GTA-SA-Port-1.1.27-touch.apk`.
+
+Device test: install 1.1.27, join as `Axios`, and check `port.log` for
+`single pre-allow player sync sent`, followed by welcome/`allow=2` without
+`It appears that you're using RakSAMP.` Then try `/sleep` and confirm the
+server receives the command (RPC 50) rather than chat (RPC 101).
