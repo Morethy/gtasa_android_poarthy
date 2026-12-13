@@ -712,3 +712,44 @@ Build: commits `f9846ee6c` (early RequestSpawn + Spawn) and `eddee8067`
 APK run `49062931672`, APK `GTA-SA-Port-1.1.32-touch.apk` sha256
 `6c65b83dbf995beb9d4f0a187882ce0f8ce18b84075aff38eb7048d159e8943a`,
 copied to `/sdcard/GTA-SA-Port-1.1.32-touch.apk`.
+
+
+## 1.1.33: real server gets Spawn without early RequestSpawn
+
+1.1.32 sent RPC 129 RequestSpawn together with RPC 52 after the auto-login
+note. The server answered immediately:
+
+```
+188298.504 RPC 129 RequestSpawn + RPC 52 spawn notification sent early
+188298.541 RPC 129 spawn response read=1 allow=0 spawned=0
+188298.542 RPC 15 controllable 0
+188298.552 world state: ... skin=170 ... controllable=0
+```
+
+The game loop kept running (state 9, frame counter and clock advanced), but
+the server had set controllable=0, so the character could not move and the
+camera/joystick appeared frozen. The account still did not log in: no
+`Welcome`, no RPC 68 after allow, no `allow=2`.
+
+1.1.30's working path sent RPC 52 only (plus stats and sync) and never sent
+RequestSpawn; the server later sent `allow=2`. RequestSpawn is what triggers
+the immediate denial and controllable=0 here. 1.1.33 therefore:
+
+- when the auto-login note is present, sends only RPC 52 plus stats early,
+  with no RPC 129 RequestSpawn and no pre-allow sync;
+- keeps RPC 129 + RPC 52 for the no-note open.mp test-server fallback;
+- still sends RPC 52 plus stats on the server's allow, matching 1.1.30.
+
+App version 1.1.33 (versionCode 56), `PORT_VERSION "1.1.33-touch"`.
+Host unit test: `UNIT_OK`.
+
+Device test: install 1.1.33, join as `Axios`, and check `port.log` for
+`RPC 52 spawn notification sent early` without an immediate
+`RPC 129 ... allow=0`, then `RPC 129 spawn response ... allow=2`,
+`Welcome`, account skin, and main spawn. Confirm the character is
+controllable and report whether the RakSAMP detection message returns.
+
+Build: commit `6cf3cbf03`, protocol test run `49063836020` success, APK run
+`49063936030`, APK `GTA-SA-Port-1.1.33-touch.apk` sha256
+`12d92d7e3b37578c9159ad02e198ec49226bde6e88653223d7c86886ee1b7a7f`,
+copied to `/sdcard/GTA-SA-Port-1.1.33-touch.apk`.
