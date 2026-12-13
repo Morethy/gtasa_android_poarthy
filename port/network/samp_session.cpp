@@ -2043,8 +2043,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         if (init_received && class_allowed && !spawned && !dialog_open) {
             const bool class_settled = now - class_time >= std::chrono::milliseconds(190);
             const bool spawn_settled = spawn_applied_.load() || have_class_spawn;
-            const bool login_settled = login_noted &&
-                now - login_note_time >= std::chrono::milliseconds(186);
+            const bool login_settled = login_noted
+                ? now - login_note_time >= std::chrono::milliseconds(186)
+                : now - class_time >= std::chrono::seconds(5);
             if (class_settled && login_settled && spawn_settled && !spawn_notified && !spawned) {
                 std::vector<OutgoingPacket> packets;
                 packets.push_back(make_rpc(129, {}, 0, kReliableOrdered, 0, rpc_order++));
