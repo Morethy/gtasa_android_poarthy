@@ -2538,9 +2538,11 @@ RemotePedAnimationResult ApplyRemotePedCustomAnimation(RpClump *clump, RemotePed
         return REMOTE_ANIMATION_INVALID;
     }
 
-    const int32 flags = (incoming.animation_flags & 0x0100) ? ABA_FLAG_ISLOOPED : 0;
+    const float frameDelta = (incoming.animation_flags & 0xFF) > 0
+                                 ? (float)(incoming.animation_flags & 0xFF)
+                                 : 4.0f;
     if (!RemotePedHasAnimation(clump, hierarchy))
-        CAnimManager::BlendAnimation(clump, hierarchy, flags, 4.0f);
+        CAnimManager::BlendAnimation(clump, hierarchy, 0, frameDelta);
     return REMOTE_ANIMATION_APPLIED;
 }
 
