@@ -2052,15 +2052,24 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                     packets.push_back(make_rpc(129, {}, 0, kReliableOrdered, 0, rpc_order++));
                 packets.push_back(make_rpc(52, {}, 0, kReliableOrdered, 0, rpc_order++));
                 packets.push_back(make_stats_update());
+                const PlayerState request_state = current_spawn_state();
+                if (request_state.valid)
+                    packets.push_back(make_sync(request_state));
                 if (!send_raw(build_datagram(packets))) {
                     finish("cannot request spawn");
                     return;
                 }
                 spawn_notified = true;
+                spawn_requested = true;
+                if (request_state.valid) {
+                    pre_allow_syncs = 1;
+                    have_last_sync_state = true;
+                    last_sync_state = request_state;
+                    last_sync = now;
+                }
                 PortLogInfo("samp",
-                            "%s spawn notification sent early "
-                            "(login trigger, no sync; %.0f ms after class, "
-                            "%.0f ms after note, local_spawn=%d)",
+                            "%s spawn notification sent early with stats and sync "
+                            "(%.0f ms after class, %.0f ms after note, local_spawn=%d)",
                             login_noted ? "RPC 52" : "RPC 129 + RPC 52",
                             std::chrono::duration<double, std::milli>(now - class_time).count(),
                             std::chrono::duration<double, std::milli>(now - login_note_time).count(),
