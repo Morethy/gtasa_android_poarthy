@@ -819,15 +819,17 @@ Changes in 1.1.35:
 - RPC 26/154 set remote-player occupancy; in-vehicle remote peds are hidden so
   the vehicle is visible without a standing ped.
 - Packet 207 animation flags are stored; a generated 1844-entry 0.3.7 animation
-  table (`port/linux/platform/samp_animation_names.h`) is being used for custom
-  SA-MP animation IDs, with velocity-based idle/walk/run fallback.
+  table (`port/linux/platform/samp_animation_names.h`) is used for custom
+  SA-MP animation IDs, with velocity-based idle/walk/run fallback. Custom
+  animations use the sync's `cFrameDelta` as the blend delta like the official
+  client, and replay when the association has finished.
 
 App version 1.1.35 (versionCode 58), `PORT_VERSION "1.1.35-touch"`.
 Host unit test: `UNIT_OK`.
 
-Build: commit `444086fdf`, protocol test run `49072204702` success, APK run
-`49072216909`, APK `GTA-SA-Port-1.1.35-touch.apk` sha256
-`f7a9ef0bdb46cbba69ac719d0a2849f2f54a3d61dc60d3ca740b1591ce27d3c5`,
+Build: commit `0c927a7b2`, protocol test run `49072204702` success, APK run
+`49072888273`, APK `GTA-SA-Port-1.1.35-touch.apk` sha256
+`d4832d5b4b9039b5c5660ed8882e7ff6685e62fbd60237746b47eb1982bacef8`,
 copied to `/sdcard/GTA-SA-Port-1.1.35-touch.apk`.
 
 Device test: install 1.1.35, join as `Axios`, and inspect the new
