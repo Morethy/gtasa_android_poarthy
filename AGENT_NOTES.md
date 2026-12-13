@@ -514,3 +514,14 @@ packet and sent only one sync after RPC 52.
 
 App version 1.1.28 (versionCode 51), `PORT_VERSION "1.1.28-touch"`.
 Host unit test: `UNIT_OK`.
+
+Build: commit `d291d658b`, CI run `49049822202`, APK
+`GTA-SA-Port-1.1.28-touch.apk` sha256
+`c0d3dff94ff5f3f681657225e948c7ab0efe0c57853a3efbbd1c4757b95d635d`,
+copied to `/sdcard/GTA-SA-Port-1.1.28-touch.apk`.
+
+Device test: install 1.1.28, join as `Axios`, and check `port.log` for
+`RPC 52 spawn notification sent with stats and sync`, then
+`pre-allow player sync 1/2` and `2/2`, followed by welcome/`allow=2` without
+`First login into the server.` or `It appears that you're using RakSAMP.`
+Then try `/sleep`.
