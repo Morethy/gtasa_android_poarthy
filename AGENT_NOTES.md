@@ -753,3 +753,39 @@ Build: commit `6cf3cbf03`, protocol test run `49063836020` success, APK run
 `49063936030`, APK `GTA-SA-Port-1.1.33-touch.apk` sha256
 `12d92d7e3b37578c9159ad02e198ec49226bde6e88653223d7c86886ee1b7a7f`,
 copied to `/sdcard/GTA-SA-Port-1.1.33-touch.apk`.
+
+
+## 1.1.34: restore initial and pre-allow sync after early Spawn
+
+1.1.33 sent only RPC 52 plus stats (no sync) after the auto-login note.
+The server still did not log in. It answered at `189119.581` with
+RPC 12 `SetPlayerPos` to the class spawn, RPC 15 `controllable 0`, and then
+no `allow=2` or `Welcome`. The loop kept running but controls stayed off,
+so the screen appeared frozen.
+
+The missing piece versus the working 1.1.30 path is sync. 1.1.30 sent RPC 52
+with stats **and a sync**, then continued pre-allow syncs every 500 ms
+starting 3 s after the note; the server answered `allow=2` and `Welcome`.
+1.1.33 sent no sync at all, so the server parked the player at
+`controllable=0` and never advanced. 1.1.34 therefore:
+
+- restores the initial sync in the early RPC 52 + stats datagram;
+- enables the existing 1.1.30 pre-allow sync block by marking the spawn
+  notification as requested;
+- sends pre-allow syncs at 500 ms intervals from 3 s after the auto-login
+  note until the server allows, capped at 60;
+- keeps post-allow sync gated on the spawn being applied.
+
+App version 1.1.34 (versionCode 57), `PORT_VERSION "1.1.34-touch"`.
+Host unit test: `UNIT_OK`.
+
+Device test: install 1.1.34, join as `Axios`, and check `port.log` for
+`RPC 52 spawn notification sent early with stats and sync`, then
+`pre-allow player sync`, `RPC 129 spawn response ... allow=2`, `Welcome`,
+account skin, and main spawn. Confirm whether the RakSAMP detection message
+returns and whether the main-spawn hang watchdog fires.
+
+Build: commit `7d19d3797`, protocol test run `49064997807` success, APK run
+`49065145235`, APK `GTA-SA-Port-1.1.34-touch.apk` sha256
+`753ec706126dcc61405580ab20afcbd16d99e7e2a34bd13435749a948f318e79`,
+copied to `/sdcard/GTA-SA-Port-1.1.34-touch.apk`.
