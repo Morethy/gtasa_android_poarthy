@@ -511,8 +511,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     bool class_sent = false;
     bool class_allowed = false;
     bool spawn_requested = false;
-    int spawn_ask_retries = 0;
-    Clock::time_point next_spawn_ask = Clock::now();
+    bool spawn_notified = false;
     uint64_t pre_allow_syncs = 0;
     bool spawned = false;
     bool dialog_open = false;
@@ -818,7 +817,14 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             next_class_retry = Clock::now() + std::chrono::seconds(1);
         } else if (rpc_id == 129) {
             uint32_t allow = 0;
-            const bool read = reader.read_u32(allow);
+            bool read = false;
+            if (reader.bits_left() >= 32) {
+                read = reader.read_u32(allow);
+            } else if (reader.bits_left() >= 8) {
+                uint8_t allow_byte = 0;
+                read = reader.read_u8(allow_byte);
+                allow = allow_byte;
+            }
             PortLogInfo("samp", "RPC 129 spawn response read=%d allow=%u spawned=%d", read ? 1 : 0,
                         (unsigned)allow, spawned ? 1 : 0);
             if (read && allow != 0 && !spawned) {
@@ -828,16 +834,13 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 if (!send_raw(build_datagram(packets)))
                     return false;
                 PortLogInfo("samp", "RPC 52 Spawn notification sent after RequestSpawn allow");
-                spawn_ask_retries = 0;
+                spawn_notified = true;
                 spawn_requested = true;
                 spawned = true;
                 set_status("spawned:" + std::to_string(player_id));
                 push_event("system:Spawned as player " + std::to_string(player_id) + ".");
             } else if (read && allow == 0 && !spawned) {
-                PortLogInfo("samp", "RPC 129 spawn not allowed yet; retrying RequestSpawn");
-                spawn_requested = false;
-                pre_allow_syncs = 0;
-                next_spawn_ask = Clock::now() + std::chrono::seconds(1);
+                PortLogInfo("samp", "RPC 129 spawn denied (allow=0); early spawn notification already sent");
             }
         } else if (rpc_id == 61) {
             uint16_t dialog_id = 0;
@@ -2013,8 +2016,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 dialog_open = false;
                 class_retries = 0;
                 spawn_requested = false;
-                spawn_ask_retries = 0;
-                next_spawn_ask = now + std::chrono::milliseconds(500);
+                spawn_notified = false;
                 pre_allow_syncs = 0;
                 have_class_spawn = false;
                 next_class_retry = now + std::chrono::milliseconds(500);
@@ -2043,18 +2045,20 @@ void Session::run(std::string host, uint16_t port, std::string name) {
             const bool spawn_settled = spawn_applied_.load() || have_class_spawn;
             const bool login_settled = login_noted &&
                 now - login_note_time >= std::chrono::milliseconds(186);
-            if (class_settled && login_settled && spawn_settled && !spawn_requested && !spawned &&
-                now >= next_spawn_ask && spawn_ask_retries < 30) {
-                if (!send_rpc(129, {}, 0)) {
+            if (class_settled && login_settled && spawn_settled && !spawn_notified && !spawned) {
+                std::vector<OutgoingPacket> packets;
+                packets.push_back(make_rpc(129, {}, 0, kReliableOrdered, 0, rpc_order++));
+                packets.push_back(make_rpc(52, {}, 0, kReliableOrdered, 0, rpc_order++));
+                packets.push_back(make_stats_update());
+                if (!send_raw(build_datagram(packets))) {
                     finish("cannot request spawn");
                     return;
                 }
-                ++spawn_ask_retries;
-                next_spawn_ask = now + std::chrono::seconds(2);
+                spawn_notified = true;
                 PortLogInfo("samp",
-                            "RPC 129 RequestSpawn sent %d/30 "
-                            "(%.0f ms after class, %.0f ms after note, local_spawn=%d)",
-                            spawn_ask_retries,
+                            "RPC 129 RequestSpawn + RPC 52 spawn notification sent early "
+                            "(login trigger, no sync; %.0f ms after class, "
+                            "%.0f ms after note, local_spawn=%d)",
                             std::chrono::duration<double, std::milli>(now - class_time).count(),
                             std::chrono::duration<double, std::milli>(now - login_note_time).count(),
                             spawn_applied_.load() ? 1 : 0);
