@@ -664,3 +664,8 @@ Device test: install 1.1.31, join as `Axios`, and check `port.log` for
 `It appears that you're using RakSAMP.`, and no `hang watchdog` report after
 main spawn. Then move, try `/sleep`, and confirm remote vehicles/objects/peds
 appear after the settle delay.
+
+Build: commit `dd3704a96`, notes commit `5280abe26`, CI run `49060743361`,
+APK `GTA-SA-Port-1.1.31-touch.apk` sha256
+`34c7244018980847996cdbd3ba09a0bc1aaaeac2ba5b22d2840d9d3ff865edb1`,
+copied to `/sdcard/GTA-SA-Port-1.1.31-touch.apk`.
