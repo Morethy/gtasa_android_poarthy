@@ -525,3 +525,48 @@ Device test: install 1.1.28, join as `Axios`, and check `port.log` for
 `pre-allow player sync 1/2` and `2/2`, followed by welcome/`allow=2` without
 `First login into the server.` or `It appears that you're using RakSAMP.`
 Then try `/sleep`.
+
+## 1.1.29: w-first sync quaternion and continuous pre-allow sync
+
+1.1.28 still never received welcome or RPC 129 `allow=2`. The log shows the
+server's auto-login note arriving 3025 ms after the class response
+(`179216.303` class, `179219.328` note), then RPC 52 + stats + one sync at
+`179219.529` and a second sync at `179219.629`; the server only sent
+`First login into the server.` The 3 s note delay is server-side and makes the
+official 193 ms class-to-RPC-52 cadence impossible for the port.
+
+Re-dumping the official 16:57 on-foot packet settled the wire format: the
+69-byte packet is `0xCF` + the raw 68-byte `ONFOOT_SYNC_DATA` with **no player
+ID**. At class heading 0 the four quaternion words on the wire are
+`00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 80`, i.e. **w first**, then
+x, y, z. The port stored `[x,y,z,w]` and wrote it in that order, so heading 0
+went out as `[0,0,0,1]` and the server read w=0. The official aim packet
+(`0xCB`, 32 bytes) is still not sent; 1.1.26 reached allow without it.
+
+1.1.29 therefore:
+
+- writes the on-foot quaternion as w, x, y, z while keeping the internal
+  `[x,y,z,w]` representation used by remote-player parsing;
+- remembers the class/RPC 68 spawn (`class_spawn`) and can build a synthetic
+  valid spawn state before the game has applied it locally;
+- sends RPC 52 reliable-ordered on channel 0 (including the post-allow RPC 52)
+  instead of reliable-unordered;
+- keeps sending a pre-allow sync every 100 ms, capped at 300 (30 s), instead of
+  stopping at two, because this server's account login takes seconds longer
+  than the official capture's;
+- leaves the RPC 52 body padding difference (official packet bit length 32 vs
+  port 24) alone; RakNet accepts the shorter packet.
+
+App version 1.1.29 (versionCode 52), `PORT_VERSION "1.1.29-touch"`.
+Host unit test: `UNIT_OK`.
+
+Build: commit `0948f1601`, CI run `49053721194`, APK
+`GTA-SA-Port-1.1.29-touch.apk` sha256
+`1e812355e4b7416b7cc51ff6c7ac9a23cedbe5494f6954dc028e0d5376fe84d7`,
+copied to `/sdcard/GTA-SA-Port-1.1.29-touch.apk`.
+
+Device test: install 1.1.29, join as `Axios`, and check `port.log` for
+`RPC 52 spawn notification sent with stats and sync`, then
+`pre-allow player sync 2`, `3`, `25`, ... continuing every 100 ms, followed by
+welcome/`allow=2` without `First login into the server.` or
+`It appears that you're using RakSAMP.` Then try `/sleep`.
