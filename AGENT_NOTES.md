@@ -876,3 +876,48 @@ Device test: install 1.1.36, join as `Axios`, change the account skin/spawn,
 and confirm the freeze no longer occurs and remote entities still appear. If a
 hang remains, collect `hang-*.txt` and the `cdstream:` log lines; they name the
 failing read and channel.
+
+## Vehicle locks and local vehicle sync (2026-12-13, 1.1.37)
+
+Locked session vehicles could still be entered, and once the local player
+entered one the engine could run but the car would not move. RPC 24
+(VehicleParamsEx) and RPC 161 (ScrVehicleParams) were never handled, so the
+server's door lock never reached the car; `bIsLocked` only keeps `CCarCtrl`
+from deleting the vehicle and does not stop entry. The remote-vehicle loop also
+re-applied the stale server transform every frame to the vehicle the local
+player occupied, pinning it. Entering sent no RPC 26 and no vehicle sync.
+
+Changes in 1.1.37:
+
+- RPC 24 and 161 set `m_eDoorLockState` to `CARLOCK_LOCKED`/`CARLOCK_UNLOCKED`
+  (official `SetDoorState`: 1 locks, 0 unlocks, 2 leaves it); `CanPedOpenLocks`
+  rejects entry on `CARLOCK_LOCKED`. The same RPC 24 sets engine and lights.
+  State is applied only when it changes.
+- The remote-vehicle loop skips transform and removal for the vehicle the
+  local player drives, so its own physics moves the car; a passenger still
+  follows the driver's sync. On creation and on each update
+  `ApplyRemoteVehicleParams` sets engine, lights and doors.
+- The local seat is read from `pDriver`/`pPassengers`; entering sends RPC 26
+  (vehicle id + passenger flag) and exiting RPC 154, as the official client
+  does.
+- A driver sends the raw 63-byte INCAR_SYNC_DATA (packet 200, channel 0) and a
+  passenger the raw 24-byte PASSENGER_SYNC_DATA (packet 211, channel 1), on the
+  100 ms change cadence plus a 500 ms refresh while seated; on-foot 207 is
+  unchanged. The client-to-server packets are raw structs; only the
+  server-to-client relays are compressed.
+- The local vehicle snapshot feeds the session map (position, rotation,
+  health) so leaving the car does not make it snap back to its pre-entry spot;
+  the +0.25 draw offset is removed on the way in and re-added by the transform
+  path on the way out.
+
+App version 1.1.37 (versionCode 60), `PORT_VERSION "1.1.37-touch"`.
+Host unit test passes (`UNIT_OK`); Android CI compiles the port.
+
+Build: commit `3617212e7`, APK run `49118385638`, APK
+`GTA-SA-Port-1.1.37-touch.apk` sha256
+`d096f978b5d77d0d6847241fb5a1cacb2bc8ecc9236bc5c0ed7521c1c15edd1c`.
+
+Device test: install 1.1.37, join as `Axios`, and find a vehicle the server
+locks: it should refuse entry, and lock/unlock should follow the script. Enter
+a session vehicle and drive; the car should move and other clients should see
+it move, and leaving it should not teleport it back.
