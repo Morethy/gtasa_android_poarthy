@@ -2048,7 +2048,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 : now - class_time >= std::chrono::seconds(5);
             if (class_settled && login_settled && spawn_settled && !spawn_notified && !spawned) {
                 std::vector<OutgoingPacket> packets;
-                packets.push_back(make_rpc(129, {}, 0, kReliableOrdered, 0, rpc_order++));
+                if (!login_noted)
+                    packets.push_back(make_rpc(129, {}, 0, kReliableOrdered, 0, rpc_order++));
                 packets.push_back(make_rpc(52, {}, 0, kReliableOrdered, 0, rpc_order++));
                 packets.push_back(make_stats_update());
                 if (!send_raw(build_datagram(packets))) {
@@ -2057,9 +2058,10 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 }
                 spawn_notified = true;
                 PortLogInfo("samp",
-                            "RPC 129 RequestSpawn + RPC 52 spawn notification sent early "
+                            "%s spawn notification sent early "
                             "(login trigger, no sync; %.0f ms after class, "
                             "%.0f ms after note, local_spawn=%d)",
+                            login_noted ? "RPC 52" : "RPC 129 + RPC 52",
                             std::chrono::duration<double, std::milli>(now - class_time).count(),
                             std::chrono::duration<double, std::milli>(now - login_note_time).count(),
                             spawn_applied_.load() ? 1 : 0);
