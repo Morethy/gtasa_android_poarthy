@@ -611,3 +611,8 @@ Device test: install 1.1.30, join as `Axios`, and check `port.log` for
 `RPC 129 spawn response ... allow=2`, and `Welcome` **without**
 `It appears that you're using RakSAMP.` Then move, try `/sleep`, and confirm
 the player is not asleep.
+
+Build: commit `531e9e056`, notes commit `ee0ed7f7e`, CI run `49057364276`,
+APK `GTA-SA-Port-1.1.30-touch.apk` sha256
+`8cfb2f51dc2c86670abe1978b79489a360b25a3f00fbd83ea5e186f8f14d3348`,
+copied to `/sdcard/GTA-SA-Port-1.1.30-touch.apk`.
