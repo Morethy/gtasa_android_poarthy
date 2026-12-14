@@ -967,3 +967,40 @@ standing next to them, vehicle orientation should match (no rolling cars, no
 bike on its rear wheel), and the official player should see the touch user's
 bike/car at the same orientation. Enter and exit a vehicle and watch for a ped
 flicker.
+
+## 1.1.39: server engine state and throttle gate (2026-12-14)
+
+A server vehicle set to engine off still drove after the local player entered,
+and the server's anti-cheat banned the account. Two client gaps caused it:
+`CTaskSimpleCarSetPedInAsDriver::ProcessPed` calls `SetEngineOn(true)`
+(TaskCarAccessories.cpp:1670), and our RPC 24 state was only written when it
+changed, so the server's 0 was never re-asserted. The car then drove because
+`CAutomobile` computes `Forwardness` from the pad without checking
+`bEngineOn` (Automobile.cpp:6034); the engine flag only quiets the engine.
+
+The official client handles both: `vehiclepool.cpp` calls
+`ApplyEngineState(GetEngineState())`/`ApplyLightState` every frame, and
+`pad.cpp`'s `CPad::GetAccelerate`/`GetBrake` hooks return 0 while the local
+player's vehicle has `bEngineOn == 0` (the jetpack is exempt from the
+accelerate hook).
+
+Changes in 1.1.39:
+
+- `ApplyRemoteVehicleParams` re-asserts the server engine and light state every
+  frame instead of only on change; 0xFF still means the server never set it.
+- `CPad::GetAccelerate` and `CPad::GetBrake` have an Android-only guard that
+  zeroes the local driver's throttle and brake while the occupied vehicle's
+  engine is off (the jetpack keeps its thrust and descent keys). Matching
+  builds compile the guard out.
+
+App version 1.1.39 (versionCode 62), `PORT_VERSION "1.1.39-touch"`.
+Host unit test passes (`UNIT_OK`).
+
+Build: commit `3a8c0998a`, APK run `49233160459`, APK
+`GTA-SA-Port-1.1.39-touch.apk` sha256
+`c87e098b501c2e1e2cf1a77a532de785006fa5a0466c87fd4847ecf19a8d58ec`.
+
+Device test: install 1.1.39 as `Axios` and find a vehicle the server keeps
+engine-off. Enter it: the engine sound should stay off, and accelerate/brake
+should do nothing (the car may still coast). Have the server turn the engine
+on: it should drive normally, with no movement sync sent while it was off.
