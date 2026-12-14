@@ -823,6 +823,22 @@ Int16 CPad::GetBrake()
     if (DisablePlayerControls)
         return 0;
 
+#if defined(__ANDROID__)
+    // SA-MP: the official client's CPad::GetBrake hook zeroes the local
+    // player's brake unless the occupied vehicle's engine is on (the jetpack
+    // keeps its descent key).
+    if (CPlayerPed *player = FindPlayerPed(0))
+    {
+        if (!player->GetPedIntelligence()->GetTaskJetPack())
+        {
+            CVehicle *vehicle = player->m_pMyVehicle;
+            if (!player->m_nPedFlags.bInVehicle || !vehicle || vehicle->pDriver != player ||
+                !vehicle->m_nVehicleFlags.bEngineOn)
+                return 0;
+        }
+    }
+#endif
+
     switch (Mode)
     {
     case 0:
@@ -998,6 +1014,22 @@ Int16 CPad::GetAccelerate()
 {
     if (DisablePlayerControls)
         return 0;
+
+#if defined(__ANDROID__)
+    // SA-MP: the official client's CPad::GetAccelerate hook zeroes the local
+    // player's throttle unless the occupied vehicle's engine is on (the
+    // jetpack is exempt); GTA's own forwardness ignores bEngineOn.
+    if (CPlayerPed *player = FindPlayerPed(0))
+    {
+        if (!player->GetPedIntelligence()->GetTaskJetPack())
+        {
+            CVehicle *vehicle = player->m_pMyVehicle;
+            if (!player->m_nPedFlags.bInVehicle || !vehicle || vehicle->pDriver != player ||
+                !vehicle->m_nVehicleFlags.bEngineOn)
+                return 0;
+        }
+    }
+#endif
 
     switch (Mode)
     {

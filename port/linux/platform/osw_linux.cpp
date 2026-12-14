@@ -2523,11 +2523,14 @@ void ApplyRemoteVehicleParams(CVehicle *vehicle, RemoteVehicleSlot &slot,
         vehicle->m_eDoorLockState = incoming.doors_locked ? CARLOCK_LOCKED : CARLOCK_UNLOCKED;
         slot.last_doors = incoming.doors_locked;
     }
-    if (incoming.engine_state != 0xFF && incoming.engine_state != slot.last_engine) {
+    // The enter task sets the engine on (TaskCarAccessories.cpp:1670) and the
+    // game may switch lights itself, so the server's state is re-asserted every
+    // frame like the official vehicle pool does.
+    if (incoming.engine_state != 0xFF) {
         vehicle->m_nVehicleFlags.bEngineOn = incoming.engine_state != 0;
         slot.last_engine = incoming.engine_state;
     }
-    if (incoming.light_state != 0xFF && incoming.light_state != slot.last_lights) {
+    if (incoming.light_state != 0xFF) {
         vehicle->m_nVehicleFlags.bLightsOn = incoming.light_state != 0;
         slot.last_lights = incoming.light_state;
     }
