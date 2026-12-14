@@ -23,7 +23,11 @@ public class TouchControlsView extends View implements Runnable {
     private static final int AXIS_LEFT_X = 0, AXIS_LEFT_Y = 1, AXIS_RIGHT_X = 2, AXIS_RIGHT_Y = 3;
     private static final int AXIS_TRIGGER_LEFT = 4, AXIS_TRIGGER_RIGHT = 5;
 
-    private static final int PAD_B = 1;
+    private static final int PAD_MAP_MARK = 1;
+
+    private static final int ACTION_NONE = 0, ACTION_KEY = 1, ACTION_AXIS = 2,
+            ACTION_MAP_MARK = 3, ACTION_PAD = 4;
+    private static final int STICK_NONE = 0, STICK_MENU = 1, STICK_TALK = 2, STICK_PLAY = 3;
 
     private static final int TRIGGER_RELEASED = -32768;
     private static final int TRIGGER_PRESSED = 32767;
@@ -43,6 +47,7 @@ public class TouchControlsView extends View implements Runnable {
     private static final class Control {
         final TouchLayout.Item item;
         int pointerId = -1;
+        int actionMode = ACTION_NONE;
         boolean pressed;
 
         Control(TouchLayout.Item item) {
@@ -75,13 +80,12 @@ public class TouchControlsView extends View implements Runnable {
 
     private int leftTrigger = TRIGGER_RELEASED, rightTrigger = TRIGGER_RELEASED;
 
+    private boolean vehicle;
     private boolean frontend;
     private boolean mapScreen;
     private boolean conversation;
-
-    private int tapPointer = -1;
-    private float tapDownX, tapDownY;
-    private long tapDownTime;
+    private boolean playing;
+    private boolean cutscene;
 
     public TouchControlsView(Context context, TouchLayout layout, float lookSensitivity,
                              boolean invertLookX, boolean invertLookY) {
@@ -103,14 +107,82 @@ public class TouchControlsView extends View implements Runnable {
 
     private static native void nativePadButton(int button, boolean down);
 
-    private static native void nativeRadarTap(float x, float y);
-
     private Control controlForStick() {
         for (Control control : controls) {
             if (control.item.isStick())
                 return control;
         }
         return null;
+    }
+
+    private static boolean isMapMarker(TouchLayout.Item item) {
+        return "circle".equals(item.id);
+    }
+
+    private static boolean isDpad(TouchLayout.Item item) {
+        return item.id.startsWith("dpad_");
+    }
+
+    private static boolean isCross(TouchLayout.Item item) {
+        return "cross".equals(item.id);
+    }
+
+    private static boolean isStart(TouchLayout.Item item) {
+        return "start".equals(item.id);
+    }
+
+    private boolean isShown(TouchLayout.Item item) {
+        if (!item.visible)
+            return false;
+        if (mapScreen)
+            return item.isStick() || isDpad(item) || isMapMarker(item) ||
+                    item.triggerAxis != -1 || isStart(item);
+        if (frontend)
+            return item.isStick() || isDpad(item) || isCross(item) ||
+                    isMapMarker(item) || isStart(item);
+        if (cutscene)
+            return isCross(item);
+        if (conversation)
+            return item.isStick() || "dpad_left".equals(item.id) ||
+                    "dpad_right".equals(item.id);
+        if (!playing)
+            return false;
+        return !vehicle || !"r3".equals(item.id);
+    }
+
+    private boolean canUsePlayTouch() {
+        return playing && !frontend && !mapScreen && !cutscene && !conversation;
+    }
+
+    private int stickMode() {
+        if (frontend || mapScreen)
+            return STICK_MENU;
+        if (cutscene)
+            return STICK_NONE;
+        if (conversation)
+            return STICK_TALK;
+        if (playing)
+            return STICK_PLAY;
+        return STICK_NONE;
+    }
+
+    private int actionModeFor(TouchLayout.Item item) {
+        if (item.alwaysKey)
+            return ACTION_KEY;
+        if (frontend) {
+            if (mapScreen && isMapMarker(item))
+                return ACTION_MAP_MARK;
+            if (mapScreen && item.triggerAxis != -1)
+                return ACTION_AXIS;
+            if (item.menuKey != 0)
+                return ACTION_KEY;
+            return ACTION_NONE;
+        }
+        if (item.triggerAxis != -1)
+            return ACTION_AXIS;
+        if (item.padButton >= 0)
+            return ACTION_PAD;
+        return ACTION_NONE;
     }
 
     private static float hitDistance(RectF bounds, float x, float y) {
@@ -169,16 +241,26 @@ public class TouchControlsView extends View implements Runnable {
         int height = getHeight();
         for (Control control : controls) {
             TouchLayout.Item item = control.item;
-            if (!item.visible)
+            if (!isShown(item))
                 continue;
             RectF rect = TouchRenderer.rect(item, width, height);
             if (item.isStick()) {
                 renderer.drawStick(canvas, stickBounds, item.opacity, knobX, knobY, control.pressed);
             } else {
                 renderer.draw(canvas, item, rect, control.pressed, 1f);
-                if (frontend && mapScreen && item.padButton == PAD_B) {
-                    drawMenuLabel(canvas, control, "MARK", rect);
-                }
+                String label = null;
+                if (mapScreen && isMapMarker(item))
+                    label = "MARK";
+                else if (mapScreen && isStart(item))
+                    label = "BACK";
+                else if (frontend && isCross(item))
+                    label = "OK";
+                else if (frontend && (isMapMarker(item) || isStart(item)))
+                    label = "BACK";
+                else if (cutscene && isCross(item))
+                    label = "SKIP";
+                if (label != null)
+                    drawMenuLabel(canvas, control, label, rect);
             }
         }
         if (conversation && !frontend)
@@ -206,21 +288,36 @@ public class TouchControlsView extends View implements Runnable {
         hintPaint.setAlpha(255);
     }
 
-    public void setGameState(boolean vehicle, boolean menu, boolean map, boolean talk) {
-        if (menu != frontend) {
-            releaseAll();
-            frontend = menu;
-            invalidate();
+    public void setGameState(boolean vehicle, boolean menu, boolean map, boolean talk,
+                             boolean playing, boolean cutscene) {
+        boolean changed = this.vehicle != vehicle || frontend != menu || mapScreen != map ||
+                conversation != talk || this.playing != playing || this.cutscene != cutscene;
+        if (!changed)
+            return;
+        int oldStickMode = stickMode();
+        this.vehicle = vehicle;
+        frontend = menu;
+        mapScreen = map;
+        conversation = talk;
+        this.playing = playing;
+        this.cutscene = cutscene;
+        for (Control control : controls) {
+            if (control.item.isStick())
+                continue;
+            if ((control.pointerId != -1 || control.pressed) &&
+                    (!isShown(control.item) ||
+                     control.actionMode != actionModeFor(control.item))) {
+                release(control);
+                control.pointerId = -1;
+            }
         }
-        if (map != mapScreen) {
-            mapScreen = map;
-            invalidate();
-        }
-        if (talk != conversation) {
-            releaseAll();
-            conversation = talk;
-            invalidate();
-        }
+        Control stick = controlForStick();
+        if (stick != null && stickPointer != -1 &&
+                (oldStickMode != stickMode() || !isShown(stick.item)))
+            releaseStick();
+        if (!canUsePlayTouch())
+            releaseLook();
+        invalidate();
     }
 
     @Override
@@ -262,7 +359,7 @@ public class TouchControlsView extends View implements Runnable {
         Control hit = null;
         float best = Float.MAX_VALUE;
         for (Control control : controls) {
-            if (!control.item.visible || control.item.isStick())
+            if (control.item.isStick() || !isShown(control.item))
                 continue;
             RectF rect = TouchRenderer.rect(control.item, width, height);
             float distance = hitDistance(rect, x, y);
@@ -282,7 +379,7 @@ public class TouchControlsView extends View implements Runnable {
         Control stick = controlForStick();
         boolean stickOnRight = stickHomeX >= width * 0.5f;
         boolean inStickHalf = stickOnRight ? x >= width * 0.5f : x < width * 0.5f;
-        if (stick != null && stick.item.visible && stick.item.isStick() && inStickHalf) {
+        if (stick != null && stick.item.isStick() && isShown(stick.item) && inStickHalf) {
             if (stickPointer == -1) {
                 float margin = stickRadius * 0.75f;
                 stickPointer = id;
@@ -297,29 +394,13 @@ public class TouchControlsView extends View implements Runnable {
                 for (int d = 0; d < 4; d++)
                     setMenuDirection(d, false);
             }
-            if (!frontend) {
-                tapPointer = id;
-                tapDownX = x;
-                tapDownY = y;
-                tapDownTime = event.getEventTime();
-            }
             return;
         }
 
-        if (!frontend && lookPointer == -1) {
+        if (canUsePlayTouch() && lookPointer == -1) {
             lookPointer = id;
             beginLook(x, y);
         }
-        if (!frontend) {
-            tapPointer = id;
-            tapDownX = x;
-            tapDownY = y;
-            tapDownTime = event.getEventTime();
-        }
-    }
-
-    private float tapSlop() {
-        return Math.min(getWidth(), getHeight()) * 0.035f;
     }
 
     private void pointerMove(MotionEvent event) {
@@ -329,8 +410,6 @@ public class TouchControlsView extends View implements Runnable {
             float y = event.getY(i);
             if (id == stickPointer) {
                 updateStick(x, y);
-                if (id == tapPointer && Math.hypot(x - tapDownX, y - tapDownY) > tapSlop())
-                    tapPointer = -1;
             } else if (id == lookPointer) {
                 updateLook(x, y);
             }
@@ -345,15 +424,6 @@ public class TouchControlsView extends View implements Runnable {
                 control.pointerId = -1;
                 control.pressed = false;
             }
-        }
-        if (id == tapPointer) {
-            tapPointer = -1;
-            float x = event.getX(index);
-            float y = event.getY(index);
-            if (event.getEventTime() - tapDownTime < 350 &&
-                    Math.hypot(x - tapDownX, y - tapDownY) <= tapSlop() &&
-                    getWidth() > 0 && getHeight() > 0)
-                nativeRadarTap(x / getWidth(), y / getHeight());
         }
         if (id == stickPointer) {
             releaseStick();
@@ -387,16 +457,10 @@ public class TouchControlsView extends View implements Runnable {
         Control stick = controlForStick();
         if (stick != null)
             stick.pressed = false;
-        if (frontend) {
-            for (int d = 0; d < 4; d++)
-                setMenuDirection(d, false);
-        } else if (conversation) {
-            setMenuDirection(LEFT, false);
-            setMenuDirection(RIGHT, false);
-        } else {
-            setAxis(AXIS_LEFT_X, 0);
-            setAxis(AXIS_LEFT_Y, 0);
-        }
+        for (int d = 0; d < 4; d++)
+            setMenuDirection(d, false);
+        setAxis(AXIS_LEFT_X, 0);
+        setAxis(AXIS_LEFT_Y, 0);
     }
 
     private void releaseLook() {
@@ -414,17 +478,22 @@ public class TouchControlsView extends View implements Runnable {
 
     private boolean press(Control control) {
         TouchLayout.Item item = control.item;
-        if (item.alwaysKey) {
-            SDLActivity.onNativeKeyDown(item.menuKey);
-        } else if (frontend) {
-            if (mapScreen && item.padButton == PAD_B)
-                nativePadButton(PAD_B, true);
-            else if (item.menuKey != 0)
+        control.actionMode = actionModeFor(item);
+        switch (control.actionMode) {
+            case ACTION_KEY:
                 SDLActivity.onNativeKeyDown(item.menuKey);
-        } else if (item.triggerAxis != -1) {
-            setAxis(item.triggerAxis, TRIGGER_PRESSED);
-        } else if (item.padButton >= 0) {
-            nativePadButton(item.padButton, true);
+                break;
+            case ACTION_AXIS:
+                setAxis(item.triggerAxis, TRIGGER_PRESSED);
+                break;
+            case ACTION_MAP_MARK:
+                nativePadButton(PAD_MAP_MARK, true);
+                break;
+            case ACTION_PAD:
+                nativePadButton(item.padButton, true);
+                break;
+            default:
+                break;
         }
         return true;
     }
@@ -433,18 +502,23 @@ public class TouchControlsView extends View implements Runnable {
         if (!control.pressed)
             return;
         TouchLayout.Item item = control.item;
-        if (item.alwaysKey) {
-            SDLActivity.onNativeKeyUp(item.menuKey);
-        } else if (frontend) {
-            if (mapScreen && item.padButton == PAD_B)
-                nativePadButton(PAD_B, false);
-            else if (item.menuKey != 0)
+        switch (control.actionMode) {
+            case ACTION_KEY:
                 SDLActivity.onNativeKeyUp(item.menuKey);
-        } else if (item.triggerAxis != -1) {
-            setAxis(item.triggerAxis, TRIGGER_RELEASED);
-        } else if (item.padButton >= 0) {
-            nativePadButton(item.padButton, false);
+                break;
+            case ACTION_AXIS:
+                setAxis(item.triggerAxis, TRIGGER_RELEASED);
+                break;
+            case ACTION_MAP_MARK:
+                nativePadButton(PAD_MAP_MARK, false);
+                break;
+            case ACTION_PAD:
+                nativePadButton(item.padButton, false);
+                break;
+            default:
+                break;
         }
+        control.actionMode = ACTION_NONE;
         control.pressed = false;
     }
 
@@ -589,7 +663,6 @@ public class TouchControlsView extends View implements Runnable {
         }
         releaseStick();
         releaseLook();
-        tapPointer = -1;
         for (int d = 0; d < 4; d++)
             setMenuDirection(d, false);
         setAxis(AXIS_TRIGGER_LEFT, TRIGGER_RELEASED);

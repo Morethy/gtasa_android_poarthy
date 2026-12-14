@@ -16,9 +16,6 @@
 
 #if defined(GTA_PORT)
 extern "C" void PortMissionTick(void);  // port/linux/platform/mission_tools.cpp
-#if defined(__ANDROID__)
-extern "C" void PortRadarTick(void);  // port/linux/platform/osw_linux.cpp (the minimap tap)
-#endif
 #endif
 #include "../Audio/AudioEngine.h"
 #include "../Animation/CutsceneMgr.h"
@@ -709,11 +706,8 @@ void CGame::Process()
             CGangWars::Update();
 #if defined(GTA_PORT)
             // after the scripts and the game logic: the mission retry's teleport
-            // and the failure dialog, and the minimap's waypoint tap
+            // and the failure dialog
             PortMissionTick();
-#if defined(__ANDROID__)
-            PortRadarTick();
-#endif
 #endif
         }
 

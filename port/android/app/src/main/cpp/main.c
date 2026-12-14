@@ -51,9 +51,6 @@ extern void PortAndroidActivityPaused(int paused);
 /* The frame rate the game drew in the last second (platform/osw_linux.cpp). */
 extern int PortFrameRate(void);
 
-/* A tap on the minimap, 0 to 1 across the screen (platform/osw_linux.cpp). */
-extern void PortRadarTap(float x, float y);
-
 /* Mission retry/skip (platform/mission_tools.cpp). The failure dialog calls these. */
 extern void PortMissionRetry(void);
 extern void PortMissionSkip(void);
@@ -92,14 +89,6 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeMissionDismiss
     (void)env;
     (void)clazz;
     PortMissionDismissPrompt();
-}
-
-JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativeRadarTap(JNIEnv *env, jclass clazz, jfloat x,
-                                                                                jfloat y)
-{
-    (void)env;
-    (void)clazz;
-    PortRadarTap((float)x, (float)y);
 }
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,

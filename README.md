@@ -44,7 +44,7 @@ The layout editor's Grid on/off button is gone. The grid stays visible, and move
 
 This release also starts the `YY.MAJOR.MINOR` version scheme. `26.1.0` is a major update because the button design changed, and the APK uses the preview name.
 
-Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, minimap waypoints, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
+Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
 
 ## What works
 

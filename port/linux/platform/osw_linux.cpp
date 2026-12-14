@@ -38,6 +38,7 @@
 #include <ucontext.h>
 #endif
 
+#include "Animation/CutsceneMgr.h"
 #include "Core/Camera.h"
 #include "Vehicles/Vehicle.h"
 #include "win/GameState.h"
@@ -50,7 +51,9 @@
 #include "Core/Main.h"
 #include "Core/player.h"
 #include "FrontEnd/Frontend.h"
+#include "FrontEnd/hud.h"
 #include "FrontEnd/Radar.h"
+#include "Control/script.h"
 #include "Core/dma.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
@@ -1671,62 +1674,6 @@ static bool PortConversationPrompt()
     return false;
 }
 
-// The minimap's tap, as mobile San Andreas has: a touch on the radar sets the
-// waypoint, and a second one clears it. The UI thread only records the point
-// (PortRadarTap, main.c's JNI); the game thread places the blip in PortRadarTick,
-// next to the radar state it changes.
-static volatile float s_radarTapX, s_radarTapY;  // 0 to 1 across the screen
-static volatile int s_radarTapPending;
-
-extern "C" void PortRadarTap(float x, float y)
-{
-    s_radarTapX = x;
-    s_radarTapY = y;
-    __atomic_store_n(&s_radarTapPending, 1, __ATOMIC_SEQ_CST);
-}
-
-// The game calls this once a frame, after the scripts and the game logic
-// (Core/Game.cpp, next to PortMissionTick).
-extern "C" void PortRadarTick(void)
-{
-    if (!__atomic_exchange_n(&s_radarTapPending, 0, __ATOMIC_SEQ_CST))
-        return;
-
-    // the map screen has its own cursor and waypoint button, and a menu or a
-    // load must not take a stray tap
-    if (FrontEndMenuManager.m_MainMenu || FrontEndMenuManager.DisplayingMap || CLoadingScreen::IsActive())
-        return;
-
-    // the radar disc, as CRadar::TransformRadarPointToScreenSpace draws it
-    float width = SCALE_HUD_X(RADAR_WIDTH);
-    float height = SCALE_HUD_Y(RADAR_HEIGHT);
-    float centreX = 0.5f * width + SCALE_HUD_X(RADAR_LEFT);
-    float centreY = HUD_BOTTOM_Y(RADAR_TOP_FROM_BOTTOM) + 0.5f * height;
-    float screenX = s_radarTapX * RsGlobal.screenWidth;
-    float screenY = s_radarTapY * RsGlobal.screenHeight;
-    CVector2D radarPt((screenX - centreX) / (0.5f * width), (centreY - screenY) / (0.5f * height));
-
-    if (radarPt.MagnitudeSqr() > 1.0f)
-        return;  // not on the minimap
-
-    CRadar::LimitRadarPoint(radarPt);
-    CVector2D world;
-    CRadar::TransformRadarPointToRealWorldSpace(world, radarPt);
-
-    if (FrontEndMenuManager.m_field2c) {
-        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
-        CRadar::ClearBlip(FrontEndMenuManager.m_field2c);
-        FrontEndMenuManager.m_field2c = 0;
-        fprintf(stderr, "radar: waypoint cleared at the minimap\n");
-    } else {
-        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
-        FrontEndMenuManager.m_field2c =
-            CRadar::SetCoordBlip(BLIPTYPE_COORDS, CVector(world.x, world.y, 0.0f), 0, BLIPDISPLAY_BLIPONLY, "CODEWAY");
-        CRadar::SetBlipSprite(FrontEndMenuManager.m_field2c, RADAR_SPRITE_WAYPOINT);
-        fprintf(stderr, "radar: waypoint at %.1f %.1f\n", world.x, world.y);
-    }
-}
-
 #if defined(__ANDROID__)
 // GameActivity's onPause and onResume (main.c's JNI), on the UI thread. The render
 // queue's thread must let go of the GL context before Android destroys the window's
@@ -2154,8 +2101,9 @@ int main(int argc, char **argv)
             if (trace && gGameState != lastState)
                 fprintf(stderr, "game state %u\n", (unsigned)(lastState = gGameState));
 #if defined(__ANDROID__)
-            // The on-screen pad follows the game: on foot, in a vehicle, or in a menu. Only changes cross into Java;
-            // SDL_AndroidSendMessage posts them to GameActivity.onUnhandledMessage.
+            // The on-screen pad follows the game: on foot, in a vehicle, in a menu or map, in a cutscene, or while a
+            // conversation waits for yes/no. Only changes cross into Java; SDL_AndroidSendMessage posts them to
+            // GameActivity.onUnhandledMessage.
             {
                 // Keep the phone in console mode even if a copied gta_sa.set or the game's
                 // own menu says mouse: the overlay only speaks the pad's language. The
@@ -2176,8 +2124,12 @@ int main(int argc, char **argv)
                 if (gGameState == GS_FRONTEND || FrontEndMenuManager.m_field5c)
                     now |= 2;
                 // the map screen: Circle marks the waypoint there, as on the pad
-                if (gGameState == GS_FRONTEND && PortIsMapScreen())
+                if ((gGameState == GS_FRONTEND || FrontEndMenuManager.m_field5c) && PortIsMapScreen())
                     now |= 4;
+                if (gGameState == GS_PLAYING_GAME)
+                    now |= 16;
+                if (CCutsceneMgr::IsCutsceneRunning())
+                    now |= 32;
                 // a conversation is waiting for D-pad right (yes) or left (no)
                 if (gGameState == GS_PLAYING_GAME && PortConversationPrompt())
                     now |= 8;
