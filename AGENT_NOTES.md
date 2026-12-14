@@ -1039,6 +1039,10 @@ App version 1.1.40 (versionCode 63), `PORT_VERSION "1.1.40-touch"`.
 Host unit test passes (`UNIT_OK`); clang syntax checks pass for the platform
 and JNI.
 
+Build: commit `b9aecbe50`, protocol test run `49249319772` success, APK run
+`49249349965`, APK `GTA-SA-Port-1.1.40-touch.apk` sha256
+`9beac143ea2fc89ba10f6c5d677dfbdedeb40fa688b92da862be0db6d1cd9081`.
+
 Device test: install 1.1.40 as `Axios` and enter a bike the server keeps
 locked: the server's eject should now run, the ped should get off and no
 vehicle sync should continue from inside the bike. Also check an admin
