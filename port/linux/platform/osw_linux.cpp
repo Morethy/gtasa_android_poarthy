@@ -35,6 +35,7 @@
 #include "Peds/copped.h"
 #include "Peds/population.h"
 #include "Task/TaskCarAccessories.h"
+#include "Task/TaskCar.h"
 #include "Task/TaskCarUtils.h"
 #endif
 
@@ -3582,6 +3583,139 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
     }
     if (pool_full && !created)
         PortLogWarn("game", "remote vehicles: vehicle pool has no free slot");
+}
+
+bool LocalPedRidesVehicle(CPed *ped, CVehicle *vehicle, uint8_t seat)
+{
+    return ped && vehicle && ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle == vehicle &&
+           ped->GetPedState() == PED_DRIVING && RemotePedVehicleSeat(ped, vehicle) == seat;
+}
+
+void WarpLocalPedOutOfVehicle(CPed *ped)
+{
+    CVehicle *current = ped->m_pMyVehicle;
+    if (ped->m_nPedFlags.bInVehicle && current && CPools::GetVehiclePool().IsValidPtr(current)) {
+        const int door = CCarEnterExit::ComputeTargetDoorToExit(*current, *ped);
+        if (door >= 0) {
+            CTaskSimpleCarSetPedOut task(current, door, true);
+            task.SetIsWarpingPedOutOfCar();
+            task.ProcessPed(ped);
+        }
+    }
+    if (ped->m_nPedFlags.bInVehicle) {
+        ped->m_nPedFlags.bInVehicle = false;
+        if (current && CPools::GetVehiclePool().IsValidPtr(current))
+            TIDYREF(ped->m_pMyVehicle, (CEntity **)&ped->m_pMyVehicle);
+        ped->m_pMyVehicle = NULL;
+    }
+    ped->SetPedState(PED_IDLE);
+    ped->SetUsesCollision(true);
+}
+
+SampLocalVehicleCommand pendingLocalVehicleCommand;
+bool hasPendingLocalVehicleCommand = false;
+int pendingLocalVehicleCommandDeadline = 0;
+bool localVehicleExitPending = false;
+int localVehicleExitDeadline = 0;
+
+bool TryApplyLocalVehicleEnter(const SampLocalVehicleCommand &command)
+{
+    if (gGameState != GS_PLAYING_GAME)
+        return false;
+    CPlayerPed *ped = FindPlayerPed(0);
+    if (!ped || !CPools::GetPedPool().IsValidPtr(ped))
+        return false;
+    CVehicle *vehicle = FindRemoteVehicleById(command.vehicle_id);
+    if (!vehicle || !CPools::GetVehiclePool().IsValidPtr(vehicle))
+        return false;
+    if (LocalPedRidesVehicle(ped, vehicle, command.seat))
+        return true;
+
+    if (ped->m_nPedFlags.bInVehicle)
+        WarpLocalPedOutOfVehicle(ped);
+    ped->GetPedIntelligence()->FlushImmediately(false);
+
+    if (command.seat == 0) {
+        CTaskSimpleCarSetPedInAsDriver task(vehicle, NULL);
+        task.SetIsWarpingPedIntoCar();
+        task.ProcessPed(ped);
+    } else {
+        const int passenger = static_cast<int>(command.seat) - 1;
+        const int door = CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(*vehicle, passenger);
+        if (door < 0)
+            return false;
+        CTaskSimpleCarSetPedInAsPassenger task(vehicle, door, NULL);
+        task.SetIsWarpingPedIntoCar();
+        task.ProcessPed(ped);
+    }
+
+    const bool entered = ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle == vehicle;
+    if (entered) {
+        PortLogInfo("game", "local vehicle command: entered id=%u seat=%u",
+                    (unsigned)command.vehicle_id, (unsigned)command.seat);
+    } else {
+        PortLogWarn("game", "local vehicle command: warp in failed id=%u seat=%u",
+                    (unsigned)command.vehicle_id, (unsigned)command.seat);
+    }
+    return entered;
+}
+
+extern "C" void PortSampRetryLocalVehicleCommand(void)
+{
+    if (localVehicleExitPending) {
+        CPlayerPed *ped = FindPlayerPed(0);
+        if (!ped || !ped->m_nPedFlags.bInVehicle) {
+            localVehicleExitPending = false;
+        } else if (CTimer::GetTimeInMilliseconds() >= localVehicleExitDeadline) {
+            PortLogWarn("game", "local vehicle command: exit timed out, warping out");
+            WarpLocalPedOutOfVehicle(ped);
+            ped->GetPedIntelligence()->FlushImmediately(false);
+            localVehicleExitPending = false;
+        }
+    }
+
+    if (!hasPendingLocalVehicleCommand)
+        return;
+    if (CTimer::GetTimeInMilliseconds() >= pendingLocalVehicleCommandDeadline) {
+        PortLogWarn("game", "local vehicle command: enter expired id=%u seat=%u",
+                    (unsigned)pendingLocalVehicleCommand.vehicle_id,
+                    (unsigned)pendingLocalVehicleCommand.seat);
+        hasPendingLocalVehicleCommand = false;
+        return;
+    }
+    if (TryApplyLocalVehicleEnter(pendingLocalVehicleCommand))
+        hasPendingLocalVehicleCommand = false;
+}
+
+extern "C" void PortSampApplyLocalVehicleCommand(const SampLocalVehicleCommand *command)
+{
+    if (!command)
+        return;
+    if (command->type == 0) {
+        hasPendingLocalVehicleCommand = false;
+        CPlayerPed *ped = gGameState == GS_PLAYING_GAME ? FindPlayerPed(0) : NULL;
+        if (ped && ped->m_nPedFlags.bInVehicle) {
+            if (!localVehicleExitPending) {
+                ped->GetPedIntelligence()->AddTaskPrimaryMaybeInGroup(
+                    new CTaskComplexLeaveAnyCar(0, true, false), false);
+                localVehicleExitPending = true;
+                localVehicleExitDeadline = CTimer::GetTimeInMilliseconds() + 6000;
+            }
+        } else {
+            localVehicleExitPending = false;
+        }
+        PortLogInfo("game", "local vehicle command: exit");
+        return;
+    }
+
+    pendingLocalVehicleCommand = *command;
+    hasPendingLocalVehicleCommand = true;
+    pendingLocalVehicleCommandDeadline = CTimer::GetTimeInMilliseconds() + 10000;
+    localVehicleExitPending = false;
+    PortLogInfo("game", "local vehicle command: enter id=%u seat=%u",
+                (unsigned)command->vehicle_id, (unsigned)command->seat);
+    if (TryApplyLocalVehicleEnter(pendingLocalVehicleCommand))
+        hasPendingLocalVehicleCommand = false;
 }
 
 extern "C" int PortSampGetLocalVehicle(SampLocalVehicle *out)

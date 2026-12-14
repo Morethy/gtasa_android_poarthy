@@ -82,6 +82,16 @@ struct PlayerState {
     uint8_t vehicle_siren = 0;
 };
 
+struct LocalVehicleCommand {
+    enum Type {
+        Exit,
+        Enter,
+    };
+    Type type = Exit;
+    uint16_t vehicle_id = 0xFFFF;
+    uint8_t seat = 0;
+};
+
 struct RemoteObject {
     uint16_t id = 0xFFFF;
     int32_t model = -1;
@@ -163,6 +173,7 @@ public:
     bool pending_dialog(Dialog& dialog, uint32_t& generation) const;
     void submit_dialog_response(int id, int response, int list_item, const std::string& text);
     bool take_world_update(WorldUpdate& update);
+    bool take_local_vehicle_command(LocalVehicleCommand& command);
     void mark_spawn_applied();
     std::vector<RemotePlayer> remote_players() const;
     std::vector<RemoteVehicle> remote_vehicles() const;
@@ -189,6 +200,8 @@ private:
     uint32_t dialog_generation_ = 0;
     WorldUpdate world_;
     bool world_dirty_ = false;
+    LocalVehicleCommand local_vehicle_command_;
+    bool local_vehicle_command_pending_ = false;
     int local_skin_ = 0;
     int money_ = 0;
     int wanted_ = 0;

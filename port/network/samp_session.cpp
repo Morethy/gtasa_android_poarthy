@@ -241,6 +241,8 @@ bool Session::start(const std::string& host, uint16_t port, const std::string& n
         dialog_responses_.clear();
         world_ = WorldUpdate();
         world_dirty_ = false;
+        local_vehicle_command_ = LocalVehicleCommand();
+        local_vehicle_command_pending_ = false;
         local_skin_ = 0;
         money_ = 0;
         wanted_ = 0;
@@ -388,6 +390,15 @@ bool Session::take_world_update(WorldUpdate& update) {
     update = world_;
     world_.fields = 0;
     world_dirty_ = false;
+    return true;
+}
+
+bool Session::take_local_vehicle_command(LocalVehicleCommand& command) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!local_vehicle_command_pending_)
+        return false;
+    command = local_vehicle_command_;
+    local_vehicle_command_pending_ = false;
     return true;
 }
 
@@ -568,6 +579,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
     bool sent_in_vehicle = false;
     uint16_t sent_vehicle_id = 0xFFFF;
     uint8_t sent_vehicle_seat = 0;
+    bool suppress_vehicle_sync = false;
+    uint16_t pending_enter_vehicle = 0xFFFF;
+    Clock::time_point suppress_until = Clock::now();
 
     auto send_raw = [&](const std::vector<uint8_t>& packet) {
         const uint8_t first = packet.empty() ? 0 : packet[0];
@@ -1328,6 +1342,47 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                 (unsigned)params[3]);
                 }
             }
+        } else if (rpc_id == 70) {
+            uint16_t vehicle_id = 0xFFFF;
+            uint8_t seat = 0;
+            if (!reader.read_u16(vehicle_id) || !reader.read_u8(seat)) {
+                PortLogWarn("samp", "RPC 70 put player in vehicle could not be parsed");
+            } else {
+                const Clock::time_point command_now = Clock::now();
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    local_vehicle_command_.type = LocalVehicleCommand::Enter;
+                    local_vehicle_command_.vehicle_id = vehicle_id;
+                    local_vehicle_command_.seat = seat;
+                    local_vehicle_command_pending_ = true;
+                }
+                suppress_vehicle_sync = true;
+                suppress_until = command_now + std::chrono::milliseconds(12000);
+                pending_enter_vehicle = vehicle_id;
+                sent_in_vehicle = false;
+                sent_vehicle_id = 0xFFFF;
+                sent_vehicle_seat = 0;
+                last_sync = command_now;
+                PortLogInfo("samp", "RPC 70 put in vehicle id=%u seat=%u", (unsigned)vehicle_id,
+                            (unsigned)seat);
+            }
+        } else if (rpc_id == 71) {
+            const Clock::time_point command_now = Clock::now();
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                local_vehicle_command_.type = LocalVehicleCommand::Exit;
+                local_vehicle_command_.vehicle_id = 0xFFFF;
+                local_vehicle_command_.seat = 0;
+                local_vehicle_command_pending_ = true;
+            }
+            suppress_vehicle_sync = true;
+            suppress_until = command_now + std::chrono::milliseconds(8000);
+            pending_enter_vehicle = 0xFFFF;
+            sent_in_vehicle = false;
+            sent_vehicle_id = 0xFFFF;
+            sent_vehicle_seat = 0;
+            last_sync = command_now;
+            PortLogInfo("samp", "RPC 71 remove from vehicle");
         } else if (rpc_id == 161) {
             uint16_t vehicle_id = 0xFFFF;
             uint8_t objective = 0;
@@ -2345,6 +2400,34 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         }
 
         PlayerState state = current_spawn_state();
+        if (suppress_vehicle_sync) {
+            const bool platform_in_vehicle = state.in_vehicle && state.vehicle_id != 0xFFFF;
+            if (pending_enter_vehicle != 0xFFFF) {
+                if (platform_in_vehicle && state.vehicle_id == pending_enter_vehicle) {
+                    suppress_vehicle_sync = false;
+                    pending_enter_vehicle = 0xFFFF;
+                    sent_in_vehicle = true;
+                    sent_vehicle_id = state.vehicle_id;
+                    sent_vehicle_seat = state.vehicle_seat;
+                    last_sync = now;
+                    PortLogInfo("samp", "forced enter applied id=%u seat=%u",
+                                (unsigned)state.vehicle_id, (unsigned)state.vehicle_seat);
+                } else if (now >= suppress_until) {
+                    suppress_vehicle_sync = false;
+                    pending_enter_vehicle = 0xFFFF;
+                    PortLogWarn("samp", "forced enter not applied, resuming sync");
+                }
+            } else if (!platform_in_vehicle) {
+                suppress_vehicle_sync = false;
+                last_sync = now;
+                PortLogInfo("samp", "forced exit applied");
+            } else if (now >= suppress_until) {
+                suppress_vehicle_sync = false;
+                PortLogWarn("samp", "forced exit not applied, resuming sync");
+            }
+            if (suppress_vehicle_sync)
+                state.in_vehicle = false;
+        }
         if (spawned && state.valid) {
             const bool in_vehicle = state.in_vehicle && state.vehicle_id != 0xFFFF;
             const bool seat_changed =

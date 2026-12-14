@@ -98,6 +98,12 @@ typedef struct SampLocalVehicle {
     uint16_t trailer;
 } SampLocalVehicle;
 
+typedef struct SampLocalVehicleCommand {
+    int type;  // 0 exit, 1 enter
+    uint16_t vehicle_id;
+    uint8_t seat;
+} SampLocalVehicleCommand;
+
 void PortSampNoteStage(const char* stage);
 int PortSampApplySpawn(float x, float y, float z, float heading_degrees, int skin,
                        const int* weapons, const int* ammo);
@@ -111,6 +117,8 @@ void PortSampUpdateRemoteObjects(const SampRemoteObject* objects, int count,
                                  const float* focus_position);
 void PortSampClearRemoteObjects(void);
 int PortSampGetLocalVehicle(SampLocalVehicle* vehicle);
+void PortSampApplyLocalVehicleCommand(const SampLocalVehicleCommand* command);
+void PortSampRetryLocalVehicleCommand(void);
 
 #ifdef __cplusplus
 }

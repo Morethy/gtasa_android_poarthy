@@ -1004,3 +1004,43 @@ Device test: install 1.1.39 as `Axios` and find a vehicle the server keeps
 engine-off. Enter it: the engine sound should stay off, and accelerate/brake
 should do nothing (the car may still coast). Have the server turn the engine
 on: it should drive normally, with no movement sync sent while it was off.
+
+## 1.1.40: server put/remove player vehicle commands (2026-12-14)
+
+A locked motorcycle could be ridden even though the official client would not
+let the player stay on it. The game's bike entry branch skips
+`CarHasDoorToOpen`/`CanPedOpenLocks` (TaskCar.cpp:1128), so SA-MP enforces
+locked bikes on the server by ejecting the player. The port ignored RPC 71
+`ScrRemovePlayerFromVehicle`, stayed seated and kept sending vehicle sync
+after the server had put the player on foot; RPC 70
+`ScrPutPlayerInVehicle` (VEHICLEID u16 + seat u8) was ignored too, so script
+warps never moved the client.
+
+Changes in 1.1.40:
+
+- Session: RPC 70/71 queue a `LocalVehicleCommand`. Outgoing RPC 26/154 and
+  vehicle sync are suppressed until the game state actually changes, so a
+  server-initiated move is not echoed back as a client enter/exit. RPC 70
+  keeps the raw seat; 0 means driver, otherwise the seat minus one is the
+  passenger index (official `put_actor_in_car2`).
+- Platform: exit adds `CTaskComplexLeaveAnyCar(0, true, false)` through
+  `AddTaskPrimaryMaybeInGroup` like the official `TASK_LEAVE_ANY_CAR`; a 6 s
+  fallback warps the ped out with `CTaskSimpleCarSetPedOut` if the sensible
+  leave cannot finish. Enter reproduces `put_actor_in_car`: warp the current
+  vehicle out, `FlushImmediately`, then
+  `CTaskSimpleCarSetPedInAsDriver`/`AsPassenger` with
+  `SetIsWarpingPedIntoCar`, retrying for up to 10 s until the remote vehicle
+  and model exist.
+- JNI: consumes the command before the remote vehicle update, points
+  streaming focus at the target vehicle, applies it after the update, and
+  retries a pending command every frame.
+
+App version 1.1.40 (versionCode 63), `PORT_VERSION "1.1.40-touch"`.
+Host unit test passes (`UNIT_OK`); clang syntax checks pass for the platform
+and JNI.
+
+Device test: install 1.1.40 as `Axios` and enter a bike the server keeps
+locked: the server's eject should now run, the ped should get off and no
+vehicle sync should continue from inside the bike. Also check an admin
+`PutPlayerInVehicle`/`RemovePlayerFromVehicle` (or a race/job that teleports
+the player into a car) puts the local ped in the right seat and can remove it.

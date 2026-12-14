@@ -53,6 +53,16 @@ extern "C" void PortMultiplayerFrame() {
     }
 
     PortSampNoteStage("frame start");
+    samp::LocalVehicleCommand vehicle_command;
+    SampLocalVehicleCommand local_command = {};
+    const bool has_local_command = session.take_local_vehicle_command(vehicle_command);
+    if (has_local_command) {
+        local_command.type = vehicle_command.type == samp::LocalVehicleCommand::Enter ? 1 : 0;
+        local_command.vehicle_id = vehicle_command.vehicle_id;
+        local_command.seat = vehicle_command.seat;
+        PortLogInfo("mpjni", "local vehicle command type=%d id=%u seat=%u", local_command.type,
+                    (unsigned)local_command.vehicle_id, (unsigned)local_command.seat);
+    }
     samp::SpawnInfo spawn;
     const bool has_pending_spawn = session.pending_spawn_info(spawn);
     if (has_pending_spawn) {
@@ -105,6 +115,17 @@ extern "C" void PortMultiplayerFrame() {
         remote_vehicle_data.push_back(remote);
     }
     if (have_focus) {
+        if (has_local_command && local_command.type == 1) {
+            for (const SampRemoteVehicle& remote : remote_vehicle_data) {
+                if (remote.id != local_command.vehicle_id)
+                    continue;
+                for (int index = 0; index < 3; ++index)
+                    focus[index] = remote.position[index];
+                PortLogInfo("mpjni", "local vehicle command: focus on id=%u pos=%.2f %.2f %.2f",
+                            (unsigned)remote.id, focus[0], focus[1], focus[2]);
+                break;
+            }
+        }
         PortSampUpdateRemoteVehicles(
             remote_vehicle_data.empty() ? nullptr : remote_vehicle_data.data(),
             static_cast<int>(remote_vehicle_data.size()), focus);
@@ -182,6 +203,12 @@ extern "C" void PortMultiplayerFrame() {
         }
         PortLogInfo("mpjni", "world update fields=0x%x applied=%d skin=%d interior=%d",
                     (unsigned)update.fields, applied, update.skin, update.interior);
+    }
+
+    if (has_local_command) {
+        PortSampApplyLocalVehicleCommand(&local_command);
+    } else {
+        PortSampRetryLocalVehicleCommand();
     }
 
     PortSampNoteStage("local snapshot");
