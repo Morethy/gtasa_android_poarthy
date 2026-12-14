@@ -6,9 +6,9 @@ This repository also carries the PC matching decompilation that the port runs, p
 
 ## Download and install
 
-The current release is [26.1.1](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.1). Download `GTA-SA-Port-poarthy-26.1.1.apk` from its assets.
+The current release is [26.1.2](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.2). Download `GTA-SA-Port-poarthy-26.1.2.apk` from its assets.
 
-Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` introduced the current gamepad interface as a preview; `26.1.1` is its first standard release.
+Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` introduced the current gamepad interface as a preview; `26.1.1` was its first standard release. `26.1.2` removes the yellow contextual button labels.
 
 | Requirement | Details |
 |---|---|
@@ -35,6 +35,10 @@ The launcher checks the game files before it starts. If something is missing, it
 Saves (`GTASAsf1.b` to `GTASAsf8.b`), `gta_sa.set`, `settings.ini` and the gallery live in `<game folder>/user`. The launcher can import and export saves from that folder. The **Add music** button copies MP3, OGG or WAV files into `<game folder>/user/User Tracks`, where the radio's **User Track Player** station plays them.
 
 `<game folder>/port.log` mirrors the game's output. The launcher's **Copy log** button copies the end of it, which is the first thing to send with a freeze report.
+
+## What changed in 26.1.2
+
+The yellow text labels above the contextual buttons in menus, the pause map, and cutscenes are removed. The buttons and their actions are unchanged. The pause map's Circle still places a waypoint.
 
 ## What changed in 26.1.1
 
@@ -359,6 +363,7 @@ On Linux, the same function with the main program's load bias from `dl_iterate_p
 
 | Version | Highlights | Notes |
 |---|---|---|
+| 26.1.2 | Yellow contextual button labels removed | [26.1.2 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.2) |
 | 26.1.1 | Context-aware touch controls, held inputs across state changes, pause map detection, HUD radar waypoint taps removed | [26.1.1 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.1) |
 | 26.1.0 | Gamepad button concept, icon faces and D-pad, grid toggle removed, new version scheme | [26.1.0 preview](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0) |
 | 1.1.2 | Joystick base at the touch point, layout editor, flat touch controls | [1.1.2 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/1.1.2) |

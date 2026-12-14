@@ -59,7 +59,7 @@ public class TouchControlsView extends View implements Runnable {
     private final TouchRenderer renderer = new TouchRenderer();
     private final RectF bounds = new RectF();
     private final RectF stickBounds = new RectF();
-    private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint conversationPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final float lookSensitivity;
     private final boolean invertLookX;
@@ -99,8 +99,8 @@ public class TouchControlsView extends View implements Runnable {
 
         setClickable(true);
         setFocusable(false);
-        hintPaint.setTextAlign(Paint.Align.CENTER);
-        hintPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        conversationPaint.setTextAlign(Paint.Align.CENTER);
+        conversationPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
     }
 
     private static native void nativePadAxis(int axis, int value);
@@ -248,44 +248,19 @@ public class TouchControlsView extends View implements Runnable {
                 renderer.drawStick(canvas, stickBounds, item.opacity, knobX, knobY, control.pressed);
             } else {
                 renderer.draw(canvas, item, rect, control.pressed, 1f);
-                String label = null;
-                if (mapScreen && isMapMarker(item))
-                    label = "MARK";
-                else if (mapScreen && isStart(item))
-                    label = "BACK";
-                else if (frontend && isCross(item))
-                    label = "OK";
-                else if (frontend && (isMapMarker(item) || isStart(item)))
-                    label = "BACK";
-                else if (cutscene && isCross(item))
-                    label = "SKIP";
-                if (label != null)
-                    drawMenuLabel(canvas, control, label, rect);
             }
         }
         if (conversation && !frontend)
             drawConversationHint(canvas);
     }
 
-    private void drawMenuLabel(Canvas canvas, Control control, String label, RectF rect) {
-        hintPaint.setTextSize(Math.max(8f, Math.min(rect.height() * 0.30f,
-                rect.width() * 0.80f / (0.60f * Math.max(1, label.length())))));
-        hintPaint.setColor(0xFFF3D27A);
-        hintPaint.setAlpha((int) (255f * control.item.opacity));
-        Paint.FontMetrics metrics = hintPaint.getFontMetrics();
-        canvas.drawText(label, rect.centerX(),
-                rect.top - (metrics.ascent + metrics.descent) * 0.5f - rect.height() * 0.08f,
-                hintPaint);
-        hintPaint.setAlpha(255);
-    }
-
     private void drawConversationHint(Canvas canvas) {
-        hintPaint.setTextSize(Math.max(10f, getHeight() * 0.022f));
-        hintPaint.setColor(0xFFF3F5F6);
-        hintPaint.setAlpha(170);
+        conversationPaint.setTextSize(Math.max(10f, getHeight() * 0.022f));
+        conversationPaint.setColor(0xFFF3F5F6);
+        conversationPaint.setAlpha(170);
         canvas.drawText("LEFT: NO     RIGHT: YES", getWidth() * 0.5f, getHeight() * 0.96f,
-                hintPaint);
-        hintPaint.setAlpha(255);
+                conversationPaint);
+        conversationPaint.setAlpha(255);
     }
 
     public void setGameState(boolean vehicle, boolean menu, boolean map, boolean talk,
