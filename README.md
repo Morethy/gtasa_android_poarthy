@@ -1,12 +1,14 @@
 # GTA SA Android Touch
 
-A native arm64 Android port of the GTA San Andreas 1.0 PC decompilation, built around flat touch controls and a layout editor. The APK contains the engine and the Android shell only. It does not download or include any Rockstar assets, and it runs the PC game files you supply.
+A native arm64 Android port of the GTA San Andreas 1.0 PC decompilation, built around console-style touch controls and a layout editor. The APK contains the engine and the Android shell only. It does not download or include any Rockstar assets, and it runs the PC game files you supply.
 
 This repository also carries the PC matching decompilation that the port runs, plus native Linux and macOS builds.
 
 ## Download and install
 
-The current release is [1.1.2](https://github.com/Morethy/gtasa-android-touch/releases/tag/1.1.2). Download `GTA-SA-Port-1.1.2-touch.apk` from its assets.
+The current preview is [26.1.0](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0). Download `GTA-SA-Port-poarthy-26.1.0-preview.apk` from its assets.
+
+Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` is the first major update of 2026. This build is a preview release.
 
 | Requirement | Details |
 |---|---|
@@ -34,11 +36,15 @@ Saves (`GTASAsf1.b` to `GTASAsf8.b`), `gta_sa.set`, `settings.ini` and the galle
 
 `<game folder>/port.log` mirrors the game's output. The launcher's **Copy log** button copies the end of it, which is the first thing to send with a freeze report.
 
-## What changed in 1.1.2
+## What changed in 26.1.0
 
-1.1.0 replaced the old fixed pad with flat touch controls and added the layout editor. 1.1.1 let the joystick start anywhere in its half of the screen, added portrait-safe defaults, and gave taps a small tolerance for finger movement. 1.1.2 draws the joystick base where the touch starts, so the base and the stick appear under the thumb together.
+The touch buttons now follow the gamepad concept. They are dark rounded controls with a thin light rim. Triangle, circle, cross and square use their PlayStation glyphs instead of words, the D-pad uses arrow glyphs, and the joystick is a light ring with a filled knob. The shoulder, Select and Start buttons keep their labels.
 
-Everything from the 1.0.x line is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, minimap waypoints, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
+The layout editor's Grid on/off button is gone. The grid stays visible, and moves and resizes snap to it.
+
+This release also starts the `YY.MAJOR.MINOR` version scheme. `26.1.0` is a major update because the button design changed, and the APK uses the preview name.
+
+Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, minimap waypoints, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
 
 ## What works
 
@@ -81,7 +87,7 @@ In the PC front-end, the overlay sends the arrow keys, Enter and Escape that the
 Open the launcher, find **TOUCH CONTROLS**, and tap **Edit Layout**.
 
 - Drag a control to move it. Drag a corner handle to resize it.
-- **Grid on** snaps moves and sizes to the grid. **Undo** and **Redo** step through changes.
+- Moves and sizes snap to the grid. **Undo** and **Redo** step through changes.
 - **Props** opens opacity, width, height and visibility for the selected control.
 - **+ Add** brings back a control you removed and adds the optional D-pad.
 - **Save** writes the layout to the launcher's settings, and the next game start uses it.
@@ -353,6 +359,7 @@ On Linux, the same function with the main program's load bias from `dl_iterate_p
 
 | Version | Highlights | Notes |
 |---|---|---|
+| 26.1.0 | Gamepad button concept, icon faces and D-pad, grid toggle removed, new version scheme | [26.1.0 preview](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0) |
 | 1.1.2 | Joystick base at the touch point, layout editor, flat touch controls | [1.1.2 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/1.1.2) |
 | 1.1.1 | Joystick covers its screen half, portrait-safe defaults, tap tolerance | Included in 1.1.2 |
 | 1.1.0 | Flat touch controls and layout editor | Included in 1.1.2 |

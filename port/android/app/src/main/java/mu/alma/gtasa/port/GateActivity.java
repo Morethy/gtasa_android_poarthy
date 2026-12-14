@@ -764,15 +764,6 @@ public class GateActivity extends Activity {
                 editor.redo();
             }
         });
-        final Button gridButton = editorButton("Grid on", null);
-        gridButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean enabled = !editor.isSnapEnabled();
-                editor.setSnap(enabled);
-                gridButton.setText(enabled ? "Grid on" : "Grid off");
-            }
-        });
         propsButton = editorButton("Props", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -792,10 +783,10 @@ public class GateActivity extends Activity {
             }
         });
         saveButton.setTextColor(0xFFF0C15A);
+        accentButton(saveButton);
 
         addToolbarButton(editorToolbar, undoButton);
         addToolbarButton(editorToolbar, redoButton);
-        addToolbarButton(editorToolbar, gridButton);
         addToolbarButton(editorToolbar, propsButton);
         addToolbarButton(editorToolbar, addButton);
         addToolbarButton(editorToolbar, saveButton);
@@ -811,7 +802,7 @@ public class GateActivity extends Activity {
     private Button editorButton(String label, View.OnClickListener listener) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(11);
+        button.setTextSize(12);
         button.setAllCaps(false);
         button.setTextColor(0xFFE8ECEE);
         button.setMinWidth(0);
@@ -821,10 +812,10 @@ public class GateActivity extends Activity {
         button.setPadding(dp(2), 0, dp(2), 0);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{-android.R.attr.state_enabled},
-                flatButton(0xFF141719, 0x1AFFFFFF));
+                flatButton(0xFF101315, 0x1AFFFFFF));
         background.addState(new int[]{android.R.attr.state_pressed},
-                flatButton(0xFF2A3033, 0x66FFFFFF));
-        background.addState(new int[]{}, flatButton(0x1FFFFFFF, 0x33FFFFFF));
+                flatButton(0xFF242B30, 0x66FFFFFF));
+        background.addState(new int[]{}, flatButton(0xFF171B1E, 0x47FFFFFF));
         button.setBackground(background);
         button.setOnClickListener(listener);
         return button;
@@ -833,15 +824,23 @@ public class GateActivity extends Activity {
     private GradientDrawable flatButton(int fill, int stroke) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(fill);
-        background.setCornerRadius(dp(3));
+        background.setCornerRadius(dp(8));
         background.setStroke(dp(1), stroke);
         return background;
+    }
+
+    private void accentButton(Button button) {
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_pressed},
+                flatButton(0xFF332C1A, 0xB3F0C15A));
+        background.addState(new int[]{}, flatButton(0xFF1D1A12, 0x73F0C15A));
+        button.setBackground(background);
     }
 
     private void addToolbarButton(LinearLayout bar, Button button) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        params.setMargins(dp(2), 0, dp(2), 0);
+        params.setMargins(dp(3), 0, dp(3), 0);
         bar.addView(button, params);
     }
 

@@ -42,7 +42,6 @@ final class TouchLayoutEditorView extends View {
     private TouchLayout layout;
     private Listener listener;
     private String selectedId;
-    private boolean snap = true;
     private float gridStep;
 
     private int mode = MODE_NONE;
@@ -74,15 +73,6 @@ final class TouchLayoutEditorView extends View {
 
     TouchLayout layout() {
         return layout;
-    }
-
-    boolean isSnapEnabled() {
-        return snap;
-    }
-
-    void setSnap(boolean enabled) {
-        snap = enabled;
-        invalidate();
     }
 
     boolean canUndo() {
@@ -192,8 +182,7 @@ final class TouchLayoutEditorView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         canvas.drawColor(0xFF0C0D0E);
-        if (snap)
-            drawGrid(canvas);
+        drawGrid(canvas);
 
         for (TouchLayout.Item item : layout.items()) {
             RectF rect = TouchRenderer.rect(item, getWidth(), getHeight());
@@ -334,10 +323,8 @@ final class TouchLayoutEditorView extends View {
         if (mode == MODE_MOVE) {
             gestureItem.x = startX + dx;
             gestureItem.y = startY + dy;
-            if (snap) {
-                gestureItem.x = snapX(gestureItem.x);
-                gestureItem.y = snapY(gestureItem.y);
-            }
+            gestureItem.x = snapX(gestureItem.x);
+            gestureItem.y = snapY(gestureItem.y);
             keepInside(gestureItem);
         } else {
             float left = startX - startW * unit * 0.5f / getWidth();
@@ -364,12 +351,10 @@ final class TouchLayoutEditorView extends View {
             gestureItem.y = cy;
             gestureItem.w = Math.max(0.05f, newW);
             gestureItem.h = Math.max(0.05f, newH);
-            if (snap) {
-                gestureItem.w = snapSize(gestureItem.w);
-                gestureItem.h = snapSize(gestureItem.h);
-                gestureItem.x = snapX(gestureItem.x);
-                gestureItem.y = snapY(gestureItem.y);
-            }
+            gestureItem.w = snapSize(gestureItem.w);
+            gestureItem.h = snapSize(gestureItem.h);
+            gestureItem.x = snapX(gestureItem.x);
+            gestureItem.y = snapY(gestureItem.y);
             if (gestureItem.isStick()) {
                 float side = Math.max(gestureItem.w, gestureItem.h);
                 gestureItem.w = side;
