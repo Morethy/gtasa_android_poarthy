@@ -6,9 +6,9 @@ This repository also carries the PC matching decompilation that the port runs, p
 
 ## Download and install
 
-The current preview is [26.1.0](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0). Download `GTA-SA-Port-poarthy-26.1.0-preview.apk` from its assets.
+The current release is [26.1.1](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.1). Download `GTA-SA-Port-poarthy-26.1.1.apk` from its assets.
 
-Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` is the first major update of 2026. This build is a preview release.
+Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` introduced the current gamepad interface as a preview; `26.1.1` is its first standard release.
 
 | Requirement | Details |
 |---|---|
@@ -36,13 +36,13 @@ Saves (`GTASAsf1.b` to `GTASAsf8.b`), `gta_sa.set`, `settings.ini` and the galle
 
 `<game folder>/port.log` mirrors the game's output. The launcher's **Copy log** button copies the end of it, which is the first thing to send with a freeze report.
 
-## What changed in 26.1.0
+## What changed in 26.1.1
 
-The touch buttons now follow the gamepad concept. They are dark rounded controls with a thin light rim. Triangle, circle, cross and square use their PlayStation glyphs instead of words, the D-pad uses arrow glyphs, and the joystick is a light ring with a filled knob. The shoulder, Select and Start buttons keep their labels.
+The touch controls now follow the current screen. Only the controls that the screen uses are shown: on foot, in a vehicle, in a menu or the pause map, in a cutscene, and while a conversation waits for yes/no each get the set they need. Held buttons and the joystick survive vehicle entry and other state changes, so holding Cross through a vehicle entry keeps accelerating.
 
-The layout editor's Grid on/off button is gone. The grid stays visible, and moves and resizes snap to it.
+The pause map is detected correctly, so its Circle button becomes MARK. The bottom-left HUD radar no longer takes waypoint taps: touching it does not set or clear a waypoint. The pause map's MARK action is unchanged.
 
-This release also starts the `YY.MAJOR.MINOR` version scheme. `26.1.0` is a major update because the button design changed, and the APK uses the preview name.
+The gamepad button design from 26.1.0 is unchanged: dark rounded controls with a thin light rim, PlayStation glyphs for triangle, circle, cross and square, arrow glyphs for the D-pad, and a light ring joystick. The layout editor still uses the visible grid without an on/off button.
 
 Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
 
@@ -359,6 +359,7 @@ On Linux, the same function with the main program's load bias from `dl_iterate_p
 
 | Version | Highlights | Notes |
 |---|---|---|
+| 26.1.1 | Context-aware touch controls, held inputs across state changes, pause map detection, HUD radar waypoint taps removed | [26.1.1 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.1) |
 | 26.1.0 | Gamepad button concept, icon faces and D-pad, grid toggle removed, new version scheme | [26.1.0 preview](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0) |
 | 1.1.2 | Joystick base at the touch point, layout editor, flat touch controls | [1.1.2 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/1.1.2) |
 | 1.1.1 | Joystick covers its screen half, portrait-safe defaults, tap tolerance | Included in 1.1.2 |
