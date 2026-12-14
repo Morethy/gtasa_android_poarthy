@@ -921,3 +921,49 @@ Device test: install 1.1.37, join as `Axios`, and find a vehicle the server
 locks: it should refuse entry, and lock/unlock should follow the script. Enter
 a session vehicle and drive; the car should move and other clients should see
 it move, and leaving it should not teleport it back.
+
+## 1.1.38: SA-MP wire quaternion conjugation and in-vehicle remote peds (2026-12-14)
+
+Videos from the touch client showed a remote bike standing on its rear wheel,
+a remote car rolling/flipping, and remote players standing beside their moving
+vehicles. 1.1.29 had only fixed the w-first word order of the client-to-server
+on-foot quaternion; it never covered the sign convention, and the driver path
+still wrote x, y, z, w.
+
+The official `CQuaternion` implementation settles the rest: SA-MP's
+`SetFromMatrix`/`GetMatrix` are the conjugate (transpose) of GTA's
+`CQuaternion::Set`/`Get`/`SetRotate`, and the raw client-to-server structs
+carry SA-MP's `CQuaternion` fields in memory order w, x, y, z. Numeric check
+(`/tmp/opencode/quat_test.py`): `samp_set_from_matrix(M) == conj(game_set(M))`;
+feeding the wire quaternion to GTA's `Get` gives the transposed matrix (max
+difference 1.0), and negating x, y, z first reproduces M exactly.
+
+Changes in 1.1.38:
+
+- Outgoing ONFOOT 207 and INCAR 200 write w, -x, -y, -z; incoming 200/207
+  negate x, y, z before storing.
+- Packet 210 is raw `TRAILER_SYNC_DATA` (w, x, y, z floats), not a norm
+  quaternion; its parse is fixed and conjugated.
+- 200/211 mark the remote player in-vehicle with vehicle id and seat; the
+  platform seats them with the warp-in task (driver or passenger), hides them
+  while the vehicle is not streamed, and detaches with the warp-out task on
+  exit. On-foot tasks are flushed only when one is active.
+- RPC 154 exit keeps `has_sync` true and seeds the ped position from the
+  vehicle, so the ped no longer flickers at its old spot.
+- Remote ped health/armour initialize from the sync instead of always 100/0.
+- The local vehicle snapshot sends the raw position; the +0.25 draw offset is
+  added only by the transform path.
+
+App version 1.1.38 (versionCode 61), `PORT_VERSION "1.1.38-touch"`.
+Host unit test passes (`UNIT_OK`).
+
+Build: commit `1bcc4b7b2`, protocol test run `49214321376` success, APK run
+`49214344428`, APK `GTA-SA-Port-1.1.38-touch.apk` sha256
+`e5efbece592e95dae9c49e588a70417542267bac41f9d90d6de2a1e105258b4b`.
+
+Device test: install 1.1.38 as `Axios`, join with an official-launcher player
+present: remote drivers and passengers should sit in their vehicles instead of
+standing next to them, vehicle orientation should match (no rolling cars, no
+bike on its rear wheel), and the official player should see the touch user's
+bike/car at the same orientation. Enter and exit a vehicle and watch for a ped
+flicker.
