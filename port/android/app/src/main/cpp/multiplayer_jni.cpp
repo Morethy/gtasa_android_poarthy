@@ -200,7 +200,7 @@ extern "C" void PortMultiplayerFrame() {
     std::vector<SampRemotePed> peds;
     peds.reserve(remote.size());
     for (const samp::RemotePlayer& player : remote) {
-        if (!player.has_sync || player.in_vehicle)
+        if (!player.has_sync && !player.in_vehicle)
             continue;
         visible_remote_count++;
         SampRemotePed ped = {};
@@ -216,6 +216,9 @@ extern "C" void PortMultiplayerFrame() {
         ped.armour = player.armour;
         ped.animation = player.animation;
         ped.animation_flags = player.animation_flags;
+        ped.in_vehicle = player.in_vehicle ? 1 : 0;
+        ped.vehicle_id = player.vehicle_id;
+        ped.vehicle_seat = player.seat;
         peds.push_back(ped);
     }
     if (visible_remote_count != last_remote_count) {

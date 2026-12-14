@@ -137,9 +137,9 @@ bool parse_remote_player(const std::vector<uint8_t>& payload, uint16_t local_id,
     if (!reader.read_float(player.position[0]) || !reader.read_float(player.position[1]) ||
         !reader.read_float(player.position[2]) || !reader.read_norm_quat(w, x, y, z))
         return false;
-    player.rotation[0] = x;
-    player.rotation[1] = y;
-    player.rotation[2] = z;
+    player.rotation[0] = -x;
+    player.rotation[1] = -y;
+    player.rotation[2] = -z;
     player.rotation[3] = w;
 
     uint8_t health_armour = 0;
@@ -659,9 +659,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         writer.write_float(state.position[1]);
         writer.write_float(state.position[2]);
         writer.write_float(rotation[3]);
-        writer.write_float(rotation[0]);
-        writer.write_float(rotation[1]);
-        writer.write_float(rotation[2]);
+        writer.write_float(-rotation[0]);
+        writer.write_float(-rotation[1]);
+        writer.write_float(-rotation[2]);
         writer.write_u8(percent(state.health));
         writer.write_u8(percent(state.armour));
         writer.write_u8(0);
@@ -716,10 +716,10 @@ void Session::run(std::string host, uint16_t port, std::string name) {
         writer.write_u16(0);
         writer.write_u16(0);
         writer.write_u16(0);
-        writer.write_float(rotation[0]);
-        writer.write_float(rotation[1]);
-        writer.write_float(rotation[2]);
         writer.write_float(rotation[3]);
+        writer.write_float(-rotation[0]);
+        writer.write_float(-rotation[1]);
+        writer.write_float(-rotation[2]);
         writer.write_float(state.vehicle_position[0]);
         writer.write_float(state.vehicle_position[1]);
         writer.write_float(state.vehicle_position[2]);
@@ -1605,9 +1605,16 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 auto entry = remote_players_.find(exiting);
                 if (entry != remote_players_.end()) {
+                    auto vehicle = remote_vehicles_.find(vehicle_id);
+                    if (vehicle != remote_vehicles_.end()) {
+                        for (int index = 0; index < 3; ++index)
+                            entry->second.position[index] = vehicle->second.position[index];
+                    }
                     entry->second.in_vehicle = false;
                     entry->second.vehicle_id = 0xFFFF;
                     entry->second.seat = 0;
+                    entry->second.has_sync = true;
+                    entry->second.last_seen_ms = steady_ms();
                 }
                 PortLogInfo("samp", "RPC 154 player exit vehicle player=%u vehicle=%u",
                             (unsigned)exiting, (unsigned)vehicle_id);
@@ -1947,6 +1954,11 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                     auto remote = remote_players_.find(sync_player);
                                     if (remote != remote_players_.end()) {
                                         remote->second.has_sync = false;
+                                        remote->second.in_vehicle = true;
+                                        remote->second.vehicle_id = vehicle_id;
+                                        remote->second.seat = 0;
+                                        remote->second.health = percent_from_nibble(health_armour >> 4);
+                                        remote->second.armour = percent_from_nibble(health_armour & 0x0F);
                                         remote->second.last_seen_ms = steady_ms();
                                     }
                                     auto entry = remote_vehicles_.find(vehicle_id);
@@ -1965,9 +1977,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                             vehicle.position[index] = position[index];
                                             vehicle.velocity[index] = velocity[index];
                                         }
-                                        vehicle.rotation[0] = x;
-                                        vehicle.rotation[1] = y;
-                                        vehicle.rotation[2] = z;
+                                        vehicle.rotation[0] = -x;
+                                        vehicle.rotation[1] = -y;
+                                        vehicle.rotation[2] = -z;
                                         vehicle.rotation[3] = w;
                                         vehicle.has_basis = false;
                                         vehicle.health = static_cast<float>(car_health);
@@ -2057,7 +2069,8 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                     reader.read_float(position[0]) &&
                                     reader.read_float(position[1]) &&
                                     reader.read_float(position[2]) &&
-                                    reader.read_norm_quat(w, x, y, z) &&
+                                    reader.read_float(w) && reader.read_float(x) &&
+                                    reader.read_float(y) && reader.read_float(z) &&
                                     reader.read_float(velocity[0]) &&
                                     reader.read_float(velocity[1]) &&
                                     reader.read_float(velocity[2]) &&
@@ -2076,9 +2089,9 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                             vehicle.position[index] = position[index];
                                             vehicle.velocity[index] = velocity[index];
                                         }
-                                        vehicle.rotation[0] = x;
-                                        vehicle.rotation[1] = y;
-                                        vehicle.rotation[2] = z;
+                                        vehicle.rotation[0] = -x;
+                                        vehicle.rotation[1] = -y;
+                                        vehicle.rotation[2] = -z;
                                         vehicle.rotation[3] = w;
                                         vehicle.has_basis = false;
                                         vehicle.last_seen_ms = steady_ms();
@@ -2104,11 +2117,7 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                     reader.read_float(position[0]) &&
                                     reader.read_float(position[1]) &&
                                     reader.read_float(position[2]);
-                                (void)seat_flags;
                                 (void)weapon;
-                                (void)health;
-                                (void)armour;
-                                (void)position;
                                 if (!valid) {
                                     PortLogWarn("samp", "passenger sync 211 parse failed (%zu bytes)",
                                                 packet.payload.size());
@@ -2116,7 +2125,17 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                                     std::lock_guard<std::mutex> lock(mutex_);
                                     auto remote = remote_players_.find(sync_player);
                                     if (remote != remote_players_.end()) {
+                                        uint8_t seat = static_cast<uint8_t>(seat_flags & 0x3F);
+                                        if (seat == 0)
+                                            seat = 1;
                                         remote->second.has_sync = false;
+                                        remote->second.in_vehicle = true;
+                                        remote->second.vehicle_id = vehicle_id;
+                                        remote->second.seat = seat;
+                                        remote->second.health = static_cast<float>(health);
+                                        remote->second.armour = static_cast<float>(armour);
+                                        for (int index = 0; index < 3; ++index)
+                                            remote->second.position[index] = position[index];
                                         remote->second.last_seen_ms = steady_ms();
                                     }
                                     auto entry = remote_vehicles_.find(vehicle_id);

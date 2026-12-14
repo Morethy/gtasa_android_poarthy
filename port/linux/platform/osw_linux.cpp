@@ -34,6 +34,8 @@
 #include "Objects/CutsceneObject.h"
 #include "Peds/copped.h"
 #include "Peds/population.h"
+#include "Task/TaskCarAccessories.h"
+#include "Task/TaskCarUtils.h"
 #endif
 
 #include "../../debug_log.h"
@@ -2156,6 +2158,10 @@ struct RemotePedSlot
     float health;
     float armour;
     float velocity[3];
+    uint8_t in_vehicle;
+    uint16_t vehicle_id;
+    uint8_t vehicle_seat;
+    bool hidden;
     uint32_t animation_key;
     uint32_t animation_request_ms;
 };
@@ -2294,8 +2300,140 @@ float HeadingFromQuat(const float *q)
                   1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2]));
 }
 
+void IgnoreRemotePedForAi(CPed *ped)
+{
+    if (!ped || !CPools::GetPedPool().IsValidPtr(ped))
+        return;
+    ped->m_nPedFlags.bNeverEverTargetThisPed = true;
+    ped->GetPedIntelligence()->SetPedDecisionMakerType(CDecisionMakerTypes::DECISION_MAKER_PED_EMPTY);
+}
+
+void FlushRemotePedTasks(CPed *ped)
+{
+    if (!ped || !CPools::GetPedPool().IsValidPtr(ped))
+        return;
+    ped->GetPedIntelligence()->FlushIntelligence();
+}
+
+void LeaveRemotePedVehicle(RemotePedSlot &slot)
+{
+    slot.in_vehicle = 0;
+    slot.vehicle_id = 0xFFFF;
+    slot.vehicle_seat = 0;
+    slot.hidden = false;
+
+    CPed *ped = slot.ped;
+    if (!ped || !CPools::GetPedPool().IsValidPtr(ped))
+        return;
+
+    CVehicle *vehicle = ped->m_pMyVehicle;
+    if (ped->m_nPedFlags.bInVehicle && vehicle &&
+        CPools::GetVehiclePool().IsValidPtr(vehicle)) {
+        const int door = CCarEnterExit::ComputeTargetDoorToExit(*vehicle, *ped);
+        if (door >= 0) {
+            CTaskSimpleCarSetPedOut task(vehicle, door, true);
+            task.SetIsWarpingPedOutOfCar();
+            task.ProcessPed(ped);
+        }
+    }
+    if (ped->m_nPedFlags.bInVehicle) {
+        ped->m_nPedFlags.bInVehicle = false;
+        if (vehicle && CPools::GetVehiclePool().IsValidPtr(vehicle))
+            TIDYREF(ped->m_pMyVehicle, (CEntity **)&ped->m_pMyVehicle);
+        ped->m_pMyVehicle = NULL;
+    }
+    ped->SetPedState(PED_IDLE);
+    ped->SetUsesCollision(true);
+    ped->m_nPedFlags.bDontRender = false;
+    FlushRemotePedTasks(ped);
+    IgnoreRemotePedForAi(ped);
+}
+
+uint8_t RemotePedVehicleSeat(CPed *ped, CVehicle *vehicle)
+{
+    if (!ped || !vehicle)
+        return 0xFF;
+    if (vehicle->pDriver == ped)
+        return 0;
+    for (int index = 0; index < MAX_PASSENGERS; ++index) {
+        if (vehicle->pPassengers[index] == ped)
+            return static_cast<uint8_t>(index + 1);
+    }
+    return 0xFF;
+}
+
+bool RemotePedRidesVehicle(CPed *ped, CVehicle *vehicle, uint8_t seat)
+{
+    return ped && vehicle && ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle == vehicle &&
+           ped->GetPedState() == PED_DRIVING && RemotePedVehicleSeat(ped, vehicle) == seat;
+}
+
+bool BoardRemotePedInVehicle(RemotePedSlot &slot, CVehicle *vehicle, uint8_t seat)
+{
+    CPed *ped = slot.ped;
+    if (!ped || !vehicle)
+        return false;
+    if (RemotePedRidesVehicle(ped, vehicle, seat))
+        return true;
+
+    CPlayerPed *localPed = FindPlayerPed(0);
+    if (seat == 0) {
+        if (vehicle->pDriver == localPed)
+            return false;
+    } else {
+        const int passenger = seat - 1;
+        const int door = CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(*vehicle, passenger);
+        if (door >= 0) {
+            const int index = CCarEnterExit::ComputePassengerIndexFromCarDoor(*vehicle, door);
+            if (index >= 0 && index < MAX_PASSENGERS && vehicle->pPassengers[index] == localPed)
+                return false;
+        }
+    }
+
+    if (ped->m_nPedFlags.bInVehicle) {
+        CVehicle *current = ped->m_pMyVehicle;
+        if (current && CPools::GetVehiclePool().IsValidPtr(current)) {
+            const int exitDoor = CCarEnterExit::ComputeTargetDoorToExit(*current, *ped);
+            if (exitDoor >= 0) {
+                CTaskSimpleCarSetPedOut task(current, exitDoor, true);
+                task.SetIsWarpingPedOutOfCar();
+                task.ProcessPed(ped);
+            }
+        }
+        if (ped->m_nPedFlags.bInVehicle) {
+            ped->m_nPedFlags.bInVehicle = false;
+            ped->m_pMyVehicle = NULL;
+            ped->SetPedState(PED_IDLE);
+        }
+    }
+
+    FlushRemotePedTasks(ped);
+    IgnoreRemotePedForAi(ped);
+    ped->SetUsesCollision(true);
+
+    if (seat == 0) {
+        CTaskSimpleCarSetPedInAsDriver task(vehicle, NULL);
+        task.SetIsWarpingPedIntoCar();
+        task.ProcessPed(ped);
+    } else {
+        const int passenger = seat - 1;
+        const int door = CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(*vehicle, passenger);
+        CTaskSimpleCarSetPedInAsPassenger task(vehicle, door, NULL);
+        task.SetIsWarpingPedIntoCar();
+        task.ProcessPed(ped);
+    }
+
+    slot.in_vehicle = 1;
+    slot.vehicle_seat = seat;
+    slot.hidden = false;
+    slot.animation_key = 0xFFFFFFFFu;
+    ped->m_nPedFlags.bDontRender = false;
+    return ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle == vehicle;
+}
+
 void RemoveRemotePed(RemotePedSlot &slot)
 {
+    LeaveRemotePedVehicle(slot);
     if (slot.ped && CPools::GetPedPool().IsValidPtr(slot.ped)) {
         CWorld::RemoveReferencesToDeletedObject(slot.ped);
         CPopulation::RemovePed(slot.ped);
@@ -2317,6 +2455,10 @@ struct RemoteVehicleSlot
     CVehicle *vehicle;
     float position[3];
     float rotation[4];
+    float velocity[3];
+    float right[3];
+    float forward[3];
+    uint8_t has_basis;
     float health;
     uint8_t last_engine;
     uint8_t last_lights;
@@ -2324,6 +2466,17 @@ struct RemoteVehicleSlot
 };
 
 RemoteVehicleSlot remoteVehicleSlots[kMaxRemoteVehicles];
+
+CVehicle *FindRemoteVehicleById(uint16_t id)
+{
+    for (int index = 0; index < kMaxRemoteVehicles; ++index) {
+        CVehicle *vehicle = remoteVehicleSlots[index].vehicle;
+        if (vehicle && remoteVehicleSlots[index].id == id &&
+            CPools::GetVehiclePool().IsValidPtr(vehicle))
+            return vehicle;
+    }
+    return NULL;
+}
 
 struct RemoteVehicleCandidate
 {
@@ -2390,6 +2543,11 @@ void RemoveRemoteVehicle(RemoteVehicleSlot &slot)
         }
         return;
     }
+    for (int index = 0; index < kMaxRemotePeds; ++index) {
+        RemotePedSlot &pedSlot = remotePedSlots[index];
+        if (pedSlot.ped && pedSlot.ped->m_pMyVehicle == slot.vehicle)
+            LeaveRemotePedVehicle(pedSlot);
+    }
     if (slot.vehicle && CPools::GetVehiclePool().IsValidPtr(slot.vehicle)) {
         CCarCtrl::RemoveFromInterestingVehicleList(slot.vehicle);
         CWorld::Remove(slot.vehicle);
@@ -2404,7 +2562,40 @@ void RemoveRemoteVehicle(RemoteVehicleSlot &slot)
     slot.last_doors = 0xFF;
 }
 
-void ApplyRemoteVehicleTransform(CVehicle *vehicle, const SampRemoteVehicle &incoming)
+void RemoteVehicleTargetQuat(const SampRemoteVehicle &incoming, CQuaternion &out)
+{
+    if (incoming.has_basis) {
+        CVector right(incoming.right[0], incoming.right[1], incoming.right[2]);
+        CVector forward(incoming.forward[0], incoming.forward[1], incoming.forward[2]);
+        if (right.NormaliseAndMag() > 0.001f) {
+            forward -= right * DotProduct(right, forward);
+            if (forward.NormaliseAndMag() > 0.001f) {
+                CVector up;
+                up.FromCross(right, forward);
+                if (up.NormaliseAndMag() > 0.001f) {
+                    RwMatrix rw = {};
+                    rw.right.x = right.x;
+                    rw.right.y = right.y;
+                    rw.right.z = right.z;
+                    rw.up.x = forward.x;
+                    rw.up.y = forward.y;
+                    rw.up.z = forward.z;
+                    rw.at.x = up.x;
+                    rw.at.y = up.y;
+                    rw.at.z = up.z;
+                    out.Set(rw);
+                    out.Normalise();
+                    return;
+                }
+            }
+        }
+    }
+    out.Set(incoming.rotation[0], incoming.rotation[1], incoming.rotation[2],
+            incoming.rotation[3]);
+    out.Normalise();
+}
+
+void ApplyRemoteVehicleCreationTransform(CVehicle *vehicle, const SampRemoteVehicle &incoming)
 {
     if (!vehicle)
         return;
@@ -2444,6 +2635,144 @@ void ApplyRemoteVehicleTransform(CVehicle *vehicle, const SampRemoteVehicle &inc
     vehicle->UpdateRwMatrix();
     vehicle->UpdateRwFrame();
     vehicle->SetMoveSpeed(incoming.velocity[0], incoming.velocity[1], incoming.velocity[2]);
+}
+
+bool RemoteVehicleSyncChanged(const RemoteVehicleSlot &slot, const SampRemoteVehicle &incoming)
+{
+    for (int index = 0; index < 3; ++index) {
+        if (slot.position[index] != incoming.position[index] ||
+            slot.velocity[index] != incoming.velocity[index])
+            return true;
+    }
+    if (slot.has_basis != (incoming.has_basis ? 1 : 0))
+        return true;
+    if (incoming.has_basis) {
+        for (int index = 0; index < 3; ++index) {
+            if (slot.right[index] != incoming.right[index] ||
+                slot.forward[index] != incoming.forward[index])
+                return true;
+        }
+        return false;
+    }
+    for (int index = 0; index < 4; ++index) {
+        if (slot.rotation[index] != incoming.rotation[index])
+            return true;
+    }
+    return false;
+}
+
+void UpdateRemoteVehiclePosition(RemoteVehicleSlot &slot)
+{
+    CVehicle *vehicle = slot.vehicle;
+    if (!vehicle)
+        return;
+
+    const CMatrix &current = vehicle->GetMatrix();
+    const float offsetX = fabsf(slot.position[0] - current.tx);
+    const float offsetY = fabsf(slot.position[1] - current.ty);
+    const float offsetZ = fabsf(slot.position[2] - current.tz);
+    if (offsetX <= 0.05f && offsetY <= 0.05f && offsetZ <= 0.05f)
+        return;
+
+    float snapZ = 0.5f;
+    if (slot.model >= 400 && (CModelInfo::IsBoatModel(slot.model) ||
+                              CModelInfo::IsPlaneModel(slot.model) ||
+                              CModelInfo::IsHeliModel(slot.model)))
+        snapZ = 2.0f;
+    if (offsetX > 8.0f || offsetY > 8.0f || offsetZ > snapZ) {
+        CMatrix matrix = current;
+        matrix.SetTranslate(slot.position[0], slot.position[1], slot.position[2]);
+        vehicle->SetMatrix(matrix);
+        vehicle->UpdateRwMatrix();
+        vehicle->UpdateRwFrame();
+        vehicle->SetMoveSpeed(slot.velocity[0], slot.velocity[1], slot.velocity[2]);
+        return;
+    }
+
+    CVector speed = vehicle->GetMoveSpeed();
+    if (fabsf(speed.x) > 0.05f)
+        speed.x += (slot.position[0] - current.tx) * 0.05f;
+    if (fabsf(speed.y) > 0.05f)
+        speed.y += (slot.position[1] - current.ty) * 0.05f;
+    if (fabsf(speed.z) > 0.05f)
+        speed.z += (slot.position[2] - current.tz) * 0.05f;
+    vehicle->SetMoveSpeed(speed);
+}
+
+void StoreRemoteVehicleSync(RemoteVehicleSlot &slot, const SampRemoteVehicle &incoming)
+{
+    for (int index = 0; index < 3; ++index) {
+        slot.position[index] = incoming.position[index];
+        slot.velocity[index] = incoming.velocity[index];
+        slot.right[index] = incoming.right[index];
+        slot.forward[index] = incoming.forward[index];
+    }
+    slot.has_basis = incoming.has_basis ? 1 : 0;
+    CQuaternion target;
+    RemoteVehicleTargetQuat(incoming, target);
+    slot.rotation[0] = target.x;
+    slot.rotation[1] = target.y;
+    slot.rotation[2] = target.z;
+    slot.rotation[3] = target.w;
+    if (!slot.vehicle)
+        return;
+    slot.vehicle->SetMoveSpeed(incoming.velocity[0], incoming.velocity[1],
+                               incoming.velocity[2]);
+    UpdateRemoteVehiclePosition(slot);
+}
+
+void UpdateRemoteVehicleRotation(RemoteVehicleSlot &slot)
+{
+    CVehicle *vehicle = slot.vehicle;
+    if (!vehicle)
+        return;
+
+    CVector turn = vehicle->GetTurnSpeed();
+    if (turn.x > 0.02f)
+        turn.x = 0.02f;
+    else if (turn.x < -0.02f)
+        turn.x = -0.02f;
+    if (turn.y > 0.02f)
+        turn.y = 0.02f;
+    else if (turn.y < -0.02f)
+        turn.y = -0.02f;
+    if (turn.z > 0.02f)
+        turn.z = 0.02f;
+    else if (turn.z < -0.02f)
+        turn.z = -0.02f;
+    vehicle->SetTurnSpeed(turn);
+
+    CMatrix matrix = vehicle->GetMatrix();
+    RwMatrix rw = {};
+    rw.right.x = matrix.xx;
+    rw.right.y = matrix.yx;
+    rw.right.z = matrix.zx;
+    rw.up.x = matrix.xy;
+    rw.up.y = matrix.yy;
+    rw.up.z = matrix.zy;
+    rw.at.x = matrix.xz;
+    rw.at.y = matrix.yz;
+    rw.at.z = matrix.zz;
+    CQuaternion currentQuat;
+    currentQuat.Set(rw);
+    CQuaternion targetQuat(slot.rotation[0], slot.rotation[1], slot.rotation[2],
+                           slot.rotation[3]);
+    CQuaternion blended;
+    blended.Slerp(targetQuat, currentQuat, 0.75f);
+    blended.Normalise();
+    blended.Get(&rw);
+    matrix.xx = rw.right.x;
+    matrix.yx = rw.right.y;
+    matrix.zx = rw.right.z;
+    matrix.xy = rw.up.x;
+    matrix.yy = rw.up.y;
+    matrix.zy = rw.up.z;
+    matrix.xz = rw.at.x;
+    matrix.yz = rw.at.y;
+    matrix.zz = rw.at.z;
+    vehicle->SetMatrix(matrix);
+    vehicle->UpdateRwMatrix();
+    vehicle->UpdateRwFrame();
 }
 
 const int kMaxRemoteObjects = 280;
@@ -2506,6 +2835,20 @@ void ConfigureRemotePedVoice(CPed *ped)
     ped->m_PedSpeechAudioEntity.Terminate();
     ped->m_PedSpeechAudioEntity.Initialise(ped);
     ped->DisablePedSpeech(1);
+}
+
+void UpdateRemotePedStats(RemotePedSlot &slot, const SampRemotePed &incoming)
+{
+    if (!slot.ped)
+        return;
+    if (fabsf(incoming.health - slot.health) > 0.5f) {
+        slot.ped->m_nHealth = incoming.health > 0.0f ? incoming.health : 1.0f;
+        slot.health = incoming.health;
+    }
+    if (fabsf(incoming.armour - slot.armour) > 0.5f) {
+        slot.ped->m_nArmour = incoming.armour;
+        slot.armour = incoming.armour;
+    }
 }
 
 bool RemotePedHasAnimation(RpClump *clump, CAnimBlendHierarchy *hierarchy)
@@ -2633,6 +2976,9 @@ void UpdateRemotePedAnimation(CPed *ped, RemotePedSlot &slot, const SampRemotePe
         if (result == REMOTE_ANIMATION_PENDING)
             return;
     }
+
+    if (incoming.in_vehicle)
+        return;
 
     const AnimationId locomotion = RemotePedLocomotionAnimation(incoming);
     if (slot.animation_key == (uint32_t)locomotion)
@@ -3138,17 +3484,15 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
         }
 
         const SampRemoteVehicle &incoming = *candidates[match].remote;
-        ApplyRemoteVehicleTransform(slot.vehicle, incoming);
+        if (RemoteVehicleSyncChanged(slot, incoming))
+            StoreRemoteVehicleSync(slot, incoming);
+        UpdateRemoteVehicleRotation(slot);
         ApplyRemoteVehicleParams(slot.vehicle, slot, incoming);
         if (incoming.colour1 != 0xFF)
             slot.vehicle->m_colour1 = incoming.colour1;
         if (incoming.colour2 != 0xFF)
             slot.vehicle->m_colour2 = incoming.colour2;
         slot.vehicle->m_nHealth = incoming.health;
-        for (int index = 0; index < 3; ++index)
-            slot.position[index] = incoming.position[index];
-        for (int index = 0; index < 4; ++index)
-            slot.rotation[index] = incoming.rotation[index];
         slot.health = incoming.health;
         claimed[match] = true;
     }
@@ -3189,7 +3533,7 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
         vehicle->SetStatus(STATUS_ABANDONED);
         vehicle->m_nVehicleFlags.bIsLocked = true;
         vehicle->m_nVehicleFlags.bEngineOn = false;
-        ApplyRemoteVehicleTransform(vehicle, incoming);
+        ApplyRemoteVehicleCreationTransform(vehicle, incoming);
         vehicle->m_nHealth = incoming.health;
         if (incoming.colour1 != 0xFF)
             vehicle->m_colour1 = incoming.colour1;
@@ -3200,14 +3544,11 @@ extern "C" void PortSampUpdateRemoteVehicles(const SampRemoteVehicle *vehicles, 
         slot.vehicle = vehicle;
         slot.id = incoming.id;
         slot.model = incoming.model;
-        for (int axis = 0; axis < 3; ++axis)
-            slot.position[axis] = incoming.position[axis];
-        for (int axis = 0; axis < 4; ++axis)
-            slot.rotation[axis] = incoming.rotation[axis];
         slot.health = incoming.health;
         slot.last_engine = 0xFF;
         slot.last_lights = 0xFF;
         slot.last_doors = 0xFF;
+        StoreRemoteVehicleSync(slot, incoming);
         ApplyRemoteVehicleParams(vehicle, slot, incoming);
         created++;
 
@@ -3299,8 +3640,6 @@ extern "C" int PortSampGetLocalVehicle(SampLocalVehicle *out)
     out->position[0] = position.x;
     out->position[1] = position.y;
     out->position[2] = position.z;
-    if (model >= 400 && !CModelInfo::IsBikeModel(model) && !CModelInfo::IsBmxModel(model))
-        out->position[2] -= 0.25f;
     out->velocity[0] = velocity.x;
     out->velocity[1] = velocity.y;
     out->velocity[2] = velocity.z;
@@ -3397,8 +3736,8 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                             (unsigned)incoming.id, slot_index, (void *)ped, model, incoming.position[0],
                             incoming.position[1], incoming.position[2]);
                 ped->SetCharCreatedBy(MISSION_CHAR);
-                ped->m_nHealth = 100.0f;
-                ped->m_nArmour = 0.0f;
+                ped->m_nHealth = incoming.health > 0.0f ? incoming.health : 100.0f;
+                ped->m_nArmour = incoming.armour;
                 ConfigureRemotePedVoice(ped);
                 slot.ped = ped;
                 slot.id = incoming.id;
@@ -3409,8 +3748,14 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                 slot.heading = HeadingFromQuat(incoming.rotation);
                 slot.health = incoming.health;
                 slot.armour = incoming.armour;
+                slot.in_vehicle = 0;
+                slot.vehicle_id = 0xFFFF;
+                slot.vehicle_seat = 0;
+                slot.hidden = false;
                 slot.animation_key = 0xFFFFFFFFu;
                 ped->SetHeading(slot.heading);
+                IgnoreRemotePedForAi(ped);
+                FlushRemotePedTasks(ped);
                 created++;
             } else {
                 const int desired = incoming.skin > 0 && incoming.skin <= 311 ? (int)incoming.skin
@@ -3426,29 +3771,60 @@ extern "C" void PortSampUpdateRemotePeds(const SampRemotePed *peds, int count)
                     slot.armour = incoming.armour;
                     PortLogInfo("game", "remote peds: id=%u skin=%d", (unsigned)incoming.id, desired);
                 }
-                const float dx = incoming.position[0] - slot.x;
-                const float dy = incoming.position[1] - slot.y;
-                const float dz = incoming.position[2] - slot.z;
-                const float heading = HeadingFromQuat(incoming.rotation);
-                if (dx * dx + dy * dy + dz * dz > 0.0025f ||
-                    fabsf(heading - slot.heading) > 0.01f) {
-                    slot.ped->Teleport(
-                        CVector(incoming.position[0], incoming.position[1], incoming.position[2]),
-                        false);
-                    slot.ped->SetHeading(heading);
+            }
+
+            const bool in_vehicle_sync = incoming.in_vehicle && incoming.vehicle_id != 0xFFFF;
+            const bool was_in_vehicle = slot.in_vehicle != 0;
+            if (in_vehicle_sync) {
+                CVehicle *vehicle = FindRemoteVehicleById(incoming.vehicle_id);
+                slot.in_vehicle = 1;
+                slot.vehicle_id = incoming.vehicle_id;
+                slot.vehicle_seat = incoming.vehicle_seat;
+                if (vehicle && BoardRemotePedInVehicle(slot, vehicle, incoming.vehicle_seat)) {
+                    slot.hidden = false;
+                    slot.ped->m_nPedFlags.bDontRender = false;
+                } else {
+                    slot.hidden = true;
+                    slot.ped->m_nPedFlags.bDontRender = true;
+                    if (!slot.ped->m_nPedFlags.bInVehicle) {
+                        slot.ped->SetUsesCollision(false);
+                        FlushRemotePedTasks(slot.ped);
+                    }
+                }
+                UpdateRemotePedStats(slot, incoming);
+            } else {
+                const bool was_riding = slot.ped->m_nPedFlags.bInVehicle;
+                if (was_in_vehicle || was_riding)
+                    LeaveRemotePedVehicle(slot);
+                slot.hidden = false;
+                slot.ped->m_nPedFlags.bDontRender = false;
+                slot.ped->SetUsesCollision(true);
+                CPedIntelligence *intelligence = slot.ped->GetPedIntelligence();
+                if (intelligence->GetTaskActive() || intelligence->GetTaskEventResponse())
+                    FlushRemotePedTasks(slot.ped);
+                if (was_riding) {
                     slot.x = incoming.position[0];
                     slot.y = incoming.position[1];
                     slot.z = incoming.position[2];
-                    slot.heading = heading;
+                    slot.heading = HeadingFromQuat(incoming.rotation);
+                } else {
+                    const float dx = incoming.position[0] - slot.x;
+                    const float dy = incoming.position[1] - slot.y;
+                    const float dz = incoming.position[2] - slot.z;
+                    const float heading = HeadingFromQuat(incoming.rotation);
+                    if (dx * dx + dy * dy + dz * dz > 0.0025f ||
+                        fabsf(heading - slot.heading) > 0.01f) {
+                        slot.ped->Teleport(
+                            CVector(incoming.position[0], incoming.position[1], incoming.position[2]),
+                            false);
+                        slot.ped->SetHeading(heading);
+                        slot.x = incoming.position[0];
+                        slot.y = incoming.position[1];
+                        slot.z = incoming.position[2];
+                        slot.heading = heading;
+                    }
                 }
-                if (fabsf(incoming.health - slot.health) > 0.5f) {
-                    slot.ped->m_nHealth = incoming.health > 0.0f ? incoming.health : 1.0f;
-                    slot.health = incoming.health;
-                }
-                if (fabsf(incoming.armour - slot.armour) > 0.5f) {
-                    slot.ped->m_nArmour = incoming.armour;
-                    slot.armour = incoming.armour;
-                }
+                UpdateRemotePedStats(slot, incoming);
             }
             UpdateRemotePedAnimation(slot.ped, slot, incoming);
             seen[slot_index] = true;

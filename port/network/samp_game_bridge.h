@@ -16,6 +16,9 @@ typedef struct SampRemotePed {
     float armour;
     uint16_t animation;
     uint16_t animation_flags;
+    uint8_t in_vehicle;
+    uint16_t vehicle_id;
+    uint8_t vehicle_seat;
 } SampRemotePed;
 
 typedef struct SampRemoteVehicle {
