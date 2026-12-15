@@ -1,6 +1,6 @@
 # Agent notes
 
-Last updated: 2026-12-13
+Last updated: 2026-12-15
 
 ## Goal
 
@@ -1048,3 +1048,50 @@ locked: the server's eject should now run, the ped should get off and no
 vehicle sync should continue from inside the bike. Also check an admin
 `PutPlayerInVehicle`/`RemovePlayerFromVehicle` (or a race/job that teleports
 the player into a car) puts the local ped in the right seat and can remove it.
+
+## 1.1.41: release the pre-spawn freeze on the allow (2026-12-15)
+
+The 1.1.40 log (`/sdcard/GTASA.z2p/port.log`, 1,626,736 bytes, session
+`azulah` on `Agsa.Arsacia.ir:7777`) showed the player at the class spawn
+`1451.83 -1065.83 213.38`, unable to move, while chat still worked. The server
+sent `RPC 68` spawn info, `RPC 12`, and `RPC 129 allow=2`; the port sent its
+second `RPC 52`, applied the spawn, and was frozen with
+`controls=0xfe`. The server never sent `controllable 1` afterwards.
+
+The freeze starts before the allow: `world state fields=0x301` (position +
+controllable + money) applies `controllable=0` at 99792.552, and the spawn
+apply at 99793.483 still logs `controls=0xfe`. The official
+`CLocalPlayer::Spawn()` (`net/localplayer.cpp:595`) calls
+`TogglePlayerControllable(true)` and `SetPosn(m_SpawnInfo.vecPos)` on the
+`allow=2` reply, then sends its second `RPC 52`; that local unfreeze is what
+overrides the earlier server freeze. The port had no equivalent.
+
+Changes in 1.1.41:
+
+- Session: on `RPC 129 allow != 0` with a known spawn info, re-queue that
+  spawn (force, bypassing the duplicate-spawn check) and set
+  `finish_spawn_pending_`, so the game thread re-applies the official spawn
+  position and releases the controls even when the class spawn was already
+  applied before the allow.
+- JNI: after the pending spawn and world updates, `take_finish_spawn()` calls
+  the new `PortSampFinishSpawn()`; releasing after the world updates keeps a
+  same-frame `controllable=0` from overwriting the spawn unfreeze.
+- Platform: `PortSampFinishSpawn()` clears
+  `CPad::GetPad(0)->DisablePlayerControls` and logs the previous mask,
+  matching the game-thread effect of `TogglePlayerControllable(true)`.
+- The early `RPC 52` + stats + sync and the second `RPC 52` on the allow are
+  unchanged; the official sends both.
+
+App version 1.1.41 (versionCode 64), `PORT_VERSION "1.1.41-touch"`.
+Host unit test passes (`UNIT_OK`); clang syntax checks pass for the platform
+and JNI.
+
+Build: commit `7b34fae5d`, protocol test run `49492390402` success, APK run
+`49492393992`, APK `GTA-SA-Port-1.1.41-touch.apk` sha256
+`da0f85d6ea2e4c40190bbf692c287c8d20c1f68605f5f018864265899ca6799b`,
+copied to `/sdcard/GTA-SA-Port-1.1.41-touch.apk`.
+
+Device test: install 1.1.41 as `azulah` and join; after `RPC 129 allow=2`
+the log should show `spawn finish queued` followed by
+`finish spawn: controls 0xfe -> 0x0`, and the character should be
+controllable at the class spawn without a server `controllable 1`.
