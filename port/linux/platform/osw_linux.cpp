@@ -3146,6 +3146,24 @@ extern "C" int PortSampApplyWorldState(const SampWorldState *state)
     return 1;
 }
 
+extern "C" void PortSampFinishSpawn(void)
+{
+    if (gGameState != GS_PLAYING_GAME) {
+        PortLogWarn("game", "finish spawn ignored: state=%u", (unsigned)gGameState);
+        return;
+    }
+    CPlayerPed *ped = FindPlayerPed(0);
+    if (!ped) {
+        PortLogWarn("game", "finish spawn ignored: no local ped");
+        return;
+    }
+    const CVector position = ped->GetPosition();
+    const unsigned previous = (unsigned)CPad::GetPad(0)->DisablePlayerControls;
+    CPad::GetPad(0)->DisablePlayerControls = 0;
+    PortLogInfo("game", "finish spawn: controls 0x%x -> 0x0 pos=%.2f %.2f %.2f",
+                previous, position.x, position.y, position.z);
+}
+
 extern "C" void PortSampClearRemotePeds(void)
 {
     int removed = 0;

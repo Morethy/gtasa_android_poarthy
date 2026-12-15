@@ -108,6 +108,7 @@ void PortSampNoteStage(const char* stage);
 int PortSampApplySpawn(float x, float y, float z, float heading_degrees, int skin,
                        const int* weapons, const int* ammo);
 int PortSampApplyWorldState(const SampWorldState* state);
+void PortSampFinishSpawn(void);
 void PortSampUpdateRemotePeds(const SampRemotePed* peds, int count);
 void PortSampClearRemotePeds(void);
 void PortSampUpdateRemoteVehicles(const SampRemoteVehicle* vehicles, int count,

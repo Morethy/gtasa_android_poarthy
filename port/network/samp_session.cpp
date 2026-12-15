@@ -402,6 +402,10 @@ bool Session::take_local_vehicle_command(LocalVehicleCommand& command) {
     return true;
 }
 
+bool Session::take_finish_spawn() {
+    return finish_spawn_pending_.exchange(false);
+}
+
 bool Session::queue_spawn_locked(const SpawnInfo& spawn) {
     const uint64_t now = steady_ms();
     if (spawn_applied_ && spawn_applied_at_ms_ != 0 && now - spawn_applied_at_ms_ < 3000 &&
@@ -986,6 +990,23 @@ void Session::run(std::string host, uint16_t port, std::string name) {
                 spawn_notified = true;
                 spawn_requested = true;
                 spawned = true;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (have_class_spawn) {
+                        // CLocalPlayer::Spawn() teleports to the stored spawn info
+                        // and re-enables controls on the allow, overriding the
+                        // pre-spawn controllable 0.
+                        spawn_pending_ = true;
+                        spawn_applied_ = false;
+                        PortLogInfo("samp",
+                                    "spawn finish queued: skin=%d pos=%.2f %.2f %.2f",
+                                    spawn_info_.skin, spawn_info_.position[0],
+                                    spawn_info_.position[1], spawn_info_.position[2]);
+                    } else {
+                        PortLogWarn("samp", "spawn finish queued without spawn info");
+                    }
+                }
+                finish_spawn_pending_ = true;
                 set_status("spawned:" + std::to_string(player_id));
                 push_event("system:Spawned as player " + std::to_string(player_id) + ".");
             } else if (read && allow == 0 && !spawned) {

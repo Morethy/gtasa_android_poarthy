@@ -174,6 +174,7 @@ public:
     void submit_dialog_response(int id, int response, int list_item, const std::string& text);
     bool take_world_update(WorldUpdate& update);
     bool take_local_vehicle_command(LocalVehicleCommand& command);
+    bool take_finish_spawn();
     void mark_spawn_applied();
     std::vector<RemotePlayer> remote_players() const;
     std::vector<RemoteVehicle> remote_vehicles() const;
@@ -211,6 +212,7 @@ private:
     uint8_t death_reason_ = 255;
     uint16_t death_killer_ = 0xFFFF;
     std::atomic<bool> spawn_applied_{false};
+    std::atomic<bool> finish_spawn_pending_{false};
     uint64_t spawn_applied_at_ms_ = 0;
     std::map<uint16_t, RemotePlayer> remote_players_;
     std::map<uint16_t, RemoteVehicle> remote_vehicles_;

@@ -205,6 +205,11 @@ extern "C" void PortMultiplayerFrame() {
                     (unsigned)update.fields, applied, update.skin, update.interior);
     }
 
+    if (session.take_finish_spawn()) {
+        PortSampFinishSpawn();
+        PortLogInfo("mpjni", "spawn finish applied");
+    }
+
     if (has_local_command) {
         PortSampApplyLocalVehicleCommand(&local_command);
     } else {
