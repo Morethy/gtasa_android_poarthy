@@ -1,0 +1,60 @@
+name: Fetch launcher fonts
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - launcher-ui-refactor
+    paths:
+      - 'port/android/fetch-launcher-fonts.trigger'
+
+permissions:
+  contents: write
+
+jobs:
+  fonts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download and subset fonts
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet fonttools
+          mkdir -p /tmp/fonts
+          curl -fsSL -o /tmp/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          unzip -q /tmp/inter.zip -d /tmp/inter
+          curl -fsSL -o /tmp/jbmono.zip https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+          unzip -q /tmp/jbmono.zip -d /tmp/jbmono
+          OUT=port/android/app/src/main/assets/fonts
+          mkdir -p "$OUT"
+          UNI="U+0020-007E,U+00A0-00FF,U+0100-017F,U+2000-206F,U+20AC,U+2190-21FF,U+25A0-25FF,U+2713,U+2715,U+2717"
+          subset() {
+            python3 -m fontTools.subset "$1" --unicodes="$UNI" --layout-features='*' --output-file="$OUT/$2"
+          }
+          subset "$(find /tmp/inter -name Inter-Regular.ttf | head -1)" inter_regular.ttf
+          subset "$(find /tmp/inter -name Inter-Medium.ttf | head -1)" inter_medium.ttf
+          subset "$(find /tmp/inter -name Inter-SemiBold.ttf | head -1)" inter_semibold.ttf
+          subset "$(find /tmp/inter -name Inter-Bold.ttf | head -1)" inter_bold.ttf
+          subset "$(find /tmp/inter -name Inter-ExtraBold.ttf | head -1)" inter_extrabold.ttf
+          subset "$(find /tmp/jbmono -name JetBrainsMono-Regular.ttf | head -1)" jetbrains_mono_regular.ttf
+          subset "$(find /tmp/jbmono -name JetBrainsMono-Medium.ttf | head -1)" jetbrains_mono_medium.ttf
+          cp "$(find /tmp/inter -name LICENSE.txt | head -1)" "$OUT/OFL-Inter.txt"
+          cp "$(find /tmp/jbmono -name OFL.txt | head -1)" "$OUT/OFL-JetBrainsMono.txt"
+          ls -lh "$OUT"
+
+      - name: Commit fonts
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f port/android/fetch-launcher-fonts.trigger
+          git add -A port/android/app/src/main/assets/fonts port/android/fetch-launcher-fonts.trigger
+          if git diff --cached --quiet; then
+            echo "No font changes"
+          else
+            git commit -m "Add launcher UI fonts"
+            git push
+          fi
