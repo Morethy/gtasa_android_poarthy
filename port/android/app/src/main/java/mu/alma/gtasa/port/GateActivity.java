@@ -2,19 +2,15 @@ package mu.alma.gtasa.port;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,23 +18,21 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.text.InputType;
 import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -51,16 +45,36 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+
+import mu.alma.gtasa.port.ui.ActionRow;
+import mu.alma.gtasa.port.ui.ChecklistRow;
+import mu.alma.gtasa.port.ui.HeaderBar;
+import mu.alma.gtasa.port.ui.Icons;
+import mu.alma.gtasa.port.ui.InfoRow;
+import mu.alma.gtasa.port.ui.LauncherBackgroundView;
+import mu.alma.gtasa.port.ui.LauncherButton;
+import mu.alma.gtasa.port.ui.LauncherDialog;
+import mu.alma.gtasa.port.ui.LauncherEditText;
+import mu.alma.gtasa.port.ui.LauncherToast;
+import mu.alma.gtasa.port.ui.OptionRow;
+import mu.alma.gtasa.port.ui.PathBoxView;
+import mu.alma.gtasa.port.ui.PlayButton;
+import mu.alma.gtasa.port.ui.SegmentedSelector;
+import mu.alma.gtasa.port.ui.SliderView;
+import mu.alma.gtasa.port.ui.TabBar;
+import mu.alma.gtasa.port.ui.ToggleRow;
+import mu.alma.gtasa.port.ui.Ui;
+import mu.alma.gtasa.port.ui.ValueRow;
 
 /**
  * The launcher. It checks the player's own game files and storage access, and
  * offers the settings the game cannot show before it starts: the game folder,
  * the resolution, fullscreen, the graphics driver and the on-screen controls.
- * PLAY writes those settings to launcher.conf and starts SDLActivity.
+ * PLAY writes those settings to launcher.conf and starts GameActivity.
  */
 public class GateActivity extends Activity {
 
@@ -68,63 +82,124 @@ public class GateActivity extends Activity {
     private static final int REQUEST_IMPORT_SAVES = 2;
     private static final int REQUEST_ADD_MUSIC = 3;
     private static final String DISCORD_URL = "https://discord.gg/q7F2nTwqey";
+    private static final String BUILD_CHANNEL = "private test";
+
+    private static final int TAB_FILES = 0;
+    private static final int TAB_SAVES_MUSIC = 1;
+    private static final int TAB_DISPLAY = 2;
+    private static final int TAB_GRAPHICS = 3;
+    private static final int TAB_AUDIO = 4;
+    private static final int TAB_TOUCH = 5;
+    private static final int TAB_COMMUNITY = 6;
+    private static final int TAB_COUNT = 7;
 
     private SharedPreferences prefs;
 
-    private TextView status;
-    private EditText dirField;
-    private Spinner resolutionSpinner;
-    private Spinner rendererSpinner;
-    private Spinner shadowsSpinner;
-    private Switch fullscreenSwitch;
-    private Switch fpsSwitch;
-    private Switch controlsSwitch;
-    private Switch soundSwitch;
-    private Switch invertXSwitch, invertYSwitch;
-    private SliderRow lookRow;
+    private String gameFolderPath;
+    private int resolutionIndex;
+    private boolean fullscreen;
+    private boolean fpsCounter;
+    private boolean showControls;
+    private boolean audio;
+    private boolean invertX;
+    private boolean invertY;
+    private int lookSensitivity;
+    private int shadowsIndex;
 
-    private FrameLayout rootFrame;
-    private TouchLayoutEditorView layoutEditor;
-    private LinearLayout editorToolbar;
-    private Button undoButton, redoButton, propsButton;
+    private boolean filesReady;
+    private boolean accessGranted;
+    private boolean launching;
+    private int currentTab = -1;
 
     private final List<int[]> resolutions = new ArrayList<int[]>();
     private final List<String> resolutionLabels = new ArrayList<String>();
     private int nativeWidth, nativeHeight;
 
-    private AlertDialog dialog;
+    private FrameLayout rootFrame;
+    private FrameLayout shellHost;
+    private HeaderBar headerBar;
+    private TabBar tabBar;
+    private HorizontalScrollView tabScroll;
+    private FrameLayout leftHost;
+    private FrameLayout rightHost;
+    private View leftContent;
+    private View rightContent;
+    private PlayButton playButton;
+    private LauncherToast toast;
 
-    // a label on the left, its value on the right, and a seek bar under them
-    private static final class SliderRow {
-        SeekBar bar;
-        TextView value;
-        int min, max;
+    private PathBoxView pathBox;
+    private TextView filesReadyHeader;
+    private ChecklistRow checkFiles;
+    private ChecklistRow checkStorage;
+    private ChecklistRow checkUnmodded;
+    private ValueRow resolutionRow;
 
-        int get() {
-            return min + bar.getProgress();
-        }
+    private final List<LauncherDialog> openDialogs = new ArrayList<LauncherDialog>();
 
-        void set(int v) {
-            bar.setProgress(Math.max(0, Math.min(max - min, v - min)));
-        }
-    }
+    private TouchLayoutEditorView layoutEditor;
+    private FrameLayout editorToolbarHost;
+    private LinearLayout editorToolbar;
+    private LauncherButton undoButton;
+    private LauncherButton redoButton;
+    private LauncherButton propsButton;
+
+    private int insetLeft;
+    private int insetTop;
+    private int insetRight;
+    private int insetBottom;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setupWindow();
+
         prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
+        loadState();
+        buildResolutions();
+        resolutionIndex = clampResolutionIndex(savedResolutionIndex());
+
         rootFrame = new FrameLayout(this);
-        rootFrame.addView(buildUi(), new FrameLayout.LayoutParams(
+        rootFrame.setBackgroundColor(Ui.BG_BASE);
+
+        LauncherBackgroundView background = new LauncherBackgroundView(this);
+        rootFrame.addView(background, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        shellHost = new FrameLayout(this);
+        rootFrame.addView(shellHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildShell();
+
+        toast = new LauncherToast(this);
+        FrameLayout.LayoutParams toastLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        rootFrame.addView(toast, toastLp);
+
+        rootFrame.setOnApplyWindowInsetsListener((v, insets) -> {
+            readInsets(insets);
+            applyChromeInsets();
+            return insets;
+        });
+        rootFrame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot)
+                applyChromeInsets();
+        });
+
         setContentView(rootFrame);
+        applyChromeInsets();
         autoDetectGameFolder();
+        rootFrame.requestApplyInsets();
         updateStatus();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (launching)
+            launching = false;
         updateStatus();
     }
 
@@ -134,11 +209,15 @@ public class GateActivity extends Activity {
         saveSettings();
         if (layoutEditor != null)
             layoutEditor.layout().save(prefs);
-        dismissDialog();
+        dismissDialogs();
     }
 
     @Override
     public void onBackPressed() {
+        if (!openDialogs.isEmpty()) {
+            openDialogs.get(openDialogs.size() - 1).dismiss();
+            return;
+        }
         if (layoutEditor != null) {
             saveLayoutAndClose();
             return;
@@ -146,422 +225,715 @@ public class GateActivity extends Activity {
         super.onBackPressed();
     }
 
-    // ---- the launcher's screen -------------------------------------------
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (layoutEditor == null && openDialogs.isEmpty()
+                && event.getRepeatCount() == 0
+                && (keyCode == KeyEvent.KEYCODE_BUTTON_L1
+                || keyCode == KeyEvent.KEYCODE_BUTTON_R1)) {
+            int direction = keyCode == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : -1;
+            int next = Math.max(0, Math.min(TAB_COUNT - 1, currentTab + direction));
+            if (next != currentTab)
+                tabBar.selectTab(next, true);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
 
-    private View buildUi() {
+    // ---- window, insets and state ---------------------------------------
+
+    private void setupWindow() {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+        } else {
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+    }
+
+    private void readInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            insetLeft = bars.left;
+            insetTop = bars.top;
+            insetRight = bars.right;
+            insetBottom = bars.bottom;
+        } else {
+            insetLeft = insets.getSystemWindowInsetLeft();
+            insetTop = insets.getSystemWindowInsetTop();
+            insetRight = insets.getSystemWindowInsetRight();
+            insetBottom = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    insetLeft = Math.max(insetLeft, cutout.getSafeInsetLeft());
+                    insetTop = Math.max(insetTop, cutout.getSafeInsetTop());
+                    insetRight = Math.max(insetRight, cutout.getSafeInsetRight());
+                    insetBottom = Math.max(insetBottom, cutout.getSafeInsetBottom());
+                }
+            }
+        }
+    }
+
+    private void applyChromeInsets() {
+        if (shellHost == null)
+            return;
+        int width = rootFrame != null ? rootFrame.getWidth() : 0;
+        if (width <= 0)
+            width = getResources().getDisplayMetrics().widthPixels;
+        float density = getResources().getDisplayMetrics().density;
+        float widthDp = density > 0f ? width / density : 800f;
+        int sideDp = widthDp >= 1200f ? 32 : (widthDp >= 900f ? 28 : 24);
+        int side = Ui.dpi(sideDp);
+        int maxContent = Ui.dpi(1100f);
+        int available = Math.max(0, width - insetLeft - insetRight - side * 2);
+        int contentWidth = Math.min(available, maxContent);
+        int extra = Math.max(0, available - maxContent) / 2;
+        int padLeft = insetLeft + side + extra;
+        int padRight = insetRight + side + extra;
+        int padTop = insetTop + Ui.dpi(16f);
+        int padBottom = insetBottom + Ui.dpi(20f);
+        shellHost.setPadding(padLeft, padTop, padRight, padBottom);
+        if (editorToolbarHost != null)
+            editorToolbarHost.setPadding(padLeft, insetTop + Ui.dpi(8f), padRight, insetBottom);
+        if (toast != null) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) toast.getLayoutParams();
+            lp.leftMargin = padLeft;
+            lp.rightMargin = padRight;
+            lp.bottomMargin = padBottom;
+            lp.gravity = Gravity.BOTTOM | Gravity.START;
+            toast.setLayoutParams(lp);
+            toast.setMaxWidth(Math.max(Ui.dpi(160f),
+                    Math.round(contentWidth * 0.55f)));
+        }
+    }
+
+    private void loadState() {
+        gameFolderPath = prefs.getString(LauncherSettings.KEY_DIR, LauncherSettings.DEFAULT_DIR);
+        if (gameFolderPath == null || gameFolderPath.trim().isEmpty())
+            gameFolderPath = LauncherSettings.DEFAULT_DIR;
+        fullscreen = prefs.getBoolean(LauncherSettings.KEY_FULLSCREEN, true);
+        fpsCounter = prefs.getBoolean(LauncherSettings.KEY_FPS, true);
+        showControls = prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true);
+        audio = prefs.getBoolean(LauncherSettings.KEY_AUDIO, true);
+        invertX = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_X, false);
+        invertY = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false);
+        lookSensitivity = Math.max(30, Math.min(250,
+                prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100)));
+        shadowsIndex = shadowsIndex(prefs.getString(LauncherSettings.KEY_SHADOWS,
+                LauncherSettings.DEFAULT_SHADOWS));
+    }
+
+    private void refreshStateFields() {
+        filesReady = gameFilesPresent(currentDir());
+        accessGranted = hasStorageAccess();
+    }
+
+    private void updateStatus() {
+        refreshStateFields();
+        updateFilesUi();
+        updatePlayState();
+    }
+
+    private void updateFilesUi() {
+        if (pathBox != null)
+            pathBox.setPath(currentDir().getAbsolutePath());
+        boolean ready = filesReady && accessGranted;
+        if (filesReadyHeader != null) {
+            filesReadyHeader.setText(ready ? "READY TO PLAY" : "SETUP REQUIRED");
+            filesReadyHeader.setTextColor(ready ? Ui.ACCENT_HEADER
+                    : (!filesReady ? Ui.STATUS_ERROR : Ui.STATUS_WARNING));
+        }
+        if (checkFiles != null) {
+            checkFiles.setState(filesReady ? ChecklistRow.STATE_SUCCESS : ChecklistRow.STATE_ERROR,
+                    filesReady ? "Game files found" : "Game files not found");
+            checkFiles.setActionable(!filesReady);
+        }
+        if (checkStorage != null) {
+            checkStorage.setState(accessGranted ? ChecklistRow.STATE_SUCCESS
+                            : ChecklistRow.STATE_ERROR,
+                    accessGranted ? "Storage access granted" : "Storage access needed");
+            checkStorage.setActionable(!accessGranted);
+        }
+        if (checkUnmodded != null) {
+            checkUnmodded.setState(ChecklistRow.STATE_SUCCESS, "Unmodded, modloader removed");
+            checkUnmodded.setActionable(false);
+        }
+    }
+
+    private void updatePlayState() {
+        if (playButton == null)
+            return;
+        if (launching) {
+            playButton.setEnabled(true);
+            playButton.setLoading(true);
+        } else {
+            playButton.setLoading(false);
+            playButton.setEnabled(filesReady && accessGranted);
+        }
+    }
+
+    private void toast(String message) {
+        if (toast != null)
+            toast.show(message, false);
+    }
+
+    private void toastLong(String message) {
+        if (toast != null)
+            toast.show(message, true);
+    }
+
+    private void showDialog(LauncherDialog dialog) {
+        openDialogs.add(dialog);
+        dialog.setOnDismissListener(() -> openDialogs.remove(dialog));
+        dialog.show();
+    }
+
+    private void dismissDialogs() {
+        List<LauncherDialog> copy = new ArrayList<LauncherDialog>(openDialogs);
+        openDialogs.clear();
+        for (LauncherDialog dialog : copy)
+            dialog.dismiss();
+    }
+
+    // ---- shell and tabs --------------------------------------------------
+
+    private void buildShell() {
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shellHost.addView(shell, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        headerBar = new HeaderBar(this);
+        headerBar.setBuildInfo(installedVersion(), BUILD_CHANNEL);
+        headerBar.setOnCopyListener(() -> toast("Build info copied"));
+        shell.addView(headerBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(40f)));
+
+        tabBar = new TabBar(this);
+        tabBar.addTab("FILES");
+        tabBar.addTab("SAVES & MUSIC");
+        tabBar.addTab("DISPLAY");
+        tabBar.addTab("GRAPHICS");
+        tabBar.addTab("AUDIO");
+        tabBar.addTab("TOUCH CONTROLS");
+        tabBar.addTab("COMMUNITY");
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setVerticalScrollBarEnabled(false);
+        tabScroll.setFillViewport(true);
+        tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        tabScroll.setClipToPadding(false);
+        tabScroll.addView(tabBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f));
+        tabLp.topMargin = Ui.dpi(12f);
+        shell.addView(tabScroll, tabLp);
+
+        View horizontalDivider = new View(this);
+        horizontalDivider.setBackgroundColor(Ui.DIVIDER);
+        LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dpi(1f)));
+        hdLp.topMargin = Ui.dpi(12f);
+        shell.addView(horizontalDivider, hdLp);
+
+        LinearLayout bodyRow = new LinearLayout(this);
+        bodyRow.setOrientation(LinearLayout.HORIZONTAL);
+        shell.addView(bodyRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        FrameLayout leftColumn = new FrameLayout(this);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.61f);
+        leftLp.setMarginEnd(Ui.dpi(20f));
+        bodyRow.addView(leftColumn, leftLp);
+        leftHost = new FrameLayout(this);
+        leftColumn.addView(leftHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View verticalDivider = new View(this);
+        verticalDivider.setBackgroundColor(Ui.DIVIDER);
+        LinearLayout.LayoutParams vdLp = new LinearLayout.LayoutParams(
+                Math.max(1, Ui.dpi(1f)), ViewGroup.LayoutParams.MATCH_PARENT);
+        vdLp.topMargin = Ui.dpi(12f);
+        bodyRow.addView(verticalDivider, vdLp);
+
+        LinearLayout rightColumn = new LinearLayout(this);
+        rightColumn.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.39f);
+        rightLp.setMarginStart(Ui.dpi(20f));
+        bodyRow.addView(rightColumn, rightLp);
+
+        rightHost = new FrameLayout(this);
+        rightColumn.addView(rightHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        playButton = new PlayButton(this);
+        playButton.setOnClickListener(v -> startGame());
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(Ui.playHeight()));
+        playLp.topMargin = Ui.dpi(16f);
+        rightColumn.addView(playButton, playLp);
+
+        tabBar.setOnTabSelectedListener(this::switchTab);
+        tabBar.selectTab(TAB_FILES, false);
+        installTab(TAB_FILES, false);
+    }
+
+    private void switchTab(int index) {
+        if (index == currentTab)
+            return;
+        installTab(index, true);
+    }
+
+    private void installTab(int tab, boolean animate) {
+        currentTab = tab;
+        clearTabFields();
+        refreshStateFields();
+        View newLeft = buildLeftContent(tab);
+        View newRight = buildRightContent(tab);
+        if (animate) {
+            replaceContent(leftHost, leftContent, newLeft);
+            replaceContent(rightHost, rightContent, newRight);
+        } else {
+            leftHost.removeAllViews();
+            rightHost.removeAllViews();
+            leftHost.addView(newLeft, fill());
+            rightHost.addView(newRight, fill());
+        }
+        leftContent = newLeft;
+        rightContent = newRight;
+        updateFilesUi();
+        updatePlayState();
+        if (tabBar != null)
+            tabBar.selectTab(tab, false);
+    }
+
+    private void clearTabFields() {
+        pathBox = null;
+        filesReadyHeader = null;
+        checkFiles = null;
+        checkStorage = null;
+        checkUnmodded = null;
+        resolutionRow = null;
+    }
+
+    private FrameLayout.LayoutParams fill() {
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private void replaceContent(final FrameLayout host, final View oldView, View newView) {
+        if (oldView == null) {
+            host.addView(newView, fill());
+            return;
+        }
+        newView.setAlpha(0f);
+        host.addView(newView, fill());
+        newView.animate().alpha(1f).setDuration(150L).start();
+        oldView.animate().alpha(0f).setDuration(150L)
+                .withEndAction(() -> host.removeView(oldView)).start();
+    }
+
+    private LinearLayout newColumnContent() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, Ui.dpi(14f), 0, Ui.dpi(16f));
+        return content;
+    }
+
+    private View wrapInScroll(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF07090A, 0xFF101716, 0xFF07090A});
-        scroll.setBackground(background);
-        scroll.setFillViewport(true);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(30), dp(22), dp(30), dp(30));
-        scroll.addView(root, new ScrollView.LayoutParams(
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        TextView eyebrow = text("GTA", 13, 0xFFF0C15A, true);
-        eyebrow.setLetterSpacing(0.34f);
-        root.addView(eyebrow);
-
-        TextView title = text("SAN ANDREAS", 34, 0xFFF7F8F8, true);
-        title.setLetterSpacing(0.045f);
-        title.setPadding(0, dp(-4), 0, 0);
-        root.addView(title);
-
-        TextView tagline = text("ANDROID PORT  \u00b7  PC ENGINE", 11, 0xFFF0C15A, true);
-        tagline.setLetterSpacing(0.26f);
-        tagline.setPadding(0, dp(5), 0, dp(2));
-        root.addView(tagline);
-
-        TextView buildLabel = text("Build " + installedVersion() + "  \u00b7  private test",
-                12, 0xFF8B969B, false);
-        buildLabel.setPadding(0, dp(6), 0, 0);
-        root.addView(buildLabel);
-
-        View rule = new View(this);
-        GradientDrawable ruleBackground = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFFF0C15A, 0x00F0C15A});
-        rule.setBackground(ruleBackground);
-        LinearLayout.LayoutParams ruleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
-        ruleParams.topMargin = dp(12);
-        ruleParams.bottomMargin = dp(12);
-        root.addView(rule, ruleParams);
-
-        TextView subtitle = text(
-                "Your own copy of GTA San Andreas v1.0, running natively. "
-                        + "The APK ships no game files.", 13, 0xFFA7B0B4, false);
-        subtitle.setPadding(0, 0, 0, dp(16));
-        root.addView(subtitle);
-
-        status = text("", 14, 0xFFF3F5F6, false);
-        status.setPadding(dp(16), dp(13), dp(16), dp(13));
-        GradientDrawable statusBackground = new GradientDrawable();
-        statusBackground.setColor(0xFF131A1B);
-        statusBackground.setCornerRadius(dp(8));
-        statusBackground.setStroke(dp(1), 0x33F0C15A);
-        status.setBackground(statusBackground);
-        root.addView(status, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout accessButtons = new LinearLayout(this);
-        accessButtons.setOrientation(LinearLayout.HORIZONTAL);
-        accessButtons.setPadding(0, dp(10), 0, dp(4));
-        Button grant = new Button(this);
-        grant.setText("Grant storage access");
-        grant.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                requestStorageAccess();
-            }
-        });
-        Button recheck = new Button(this);
-        recheck.setText("Recheck files");
-        recheck.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                updateStatus();
-            }
-        });
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        buttonParams.setMargins(0, 0, dp(8), 0);
-        accessButtons.addView(grant, buttonParams);
-        accessButtons.addView(recheck, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(accessButtons);
-
-        Button logButton = new Button(this);
-        logButton.setText("Copy log (port.log)");
-        logButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                copyLog();
-            }
-        });
-        root.addView(logButton, matchWrap());
-
-        // game folder
-        addSection(root, "GAME FILES");
-        dirField = new EditText(this);
-        dirField.setSingleLine(true);
-        dirField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        dirField.setText(prefs.getString(LauncherSettings.KEY_DIR, LauncherSettings.DEFAULT_DIR));
-        dirField.setTextColor(0xFFE8ECEE);
-        dirField.setHintTextColor(0xFF6B747A);
-        root.addView(dirField, matchWrap());
-
-        LinearLayout folderButtons = new LinearLayout(this);
-        folderButtons.setOrientation(LinearLayout.HORIZONTAL);
-        Button chooseFolder = new Button(this);
-        chooseFolder.setText("Choose folder");
-        chooseFolder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showFolderPicker();
-            }
-        });
-        Button findFolder = new Button(this);
-        findFolder.setText("Find automatically");
-        findFolder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!autoDetectGameFolder())
-                    Toast.makeText(GateActivity.this,
-                            "No game folder found. Tap Choose folder and pick the folder "
-                                    + "that contains models/ and data/.",
-                            Toast.LENGTH_LONG).show();
-                updateStatus();
-            }
-        });
-        LinearLayout.LayoutParams folderButtonParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        folderButtonParams.setMargins(0, 0, dp(8), 0);
-        folderButtons.addView(chooseFolder, folderButtonParams);
-        folderButtons.addView(findFolder, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(folderButtons, matchWrap());
-
-        TextView folderNote = text(
-                "The game files can live in any folder. Pick the one that contains models/ "
-                        + "and data/ \u2014 for example Download/GTA San Andreas. The default is "
-                        + LauncherSettings.DEFAULT_DIR + ".",
-                12, 0xFF7D878D, false);
-        folderNote.setPadding(0, dp(2), 0, dp(4));
-        root.addView(folderNote);
-
-        // save files: the game reads and writes them in <game folder>/user, where a file manager can reach them
-        addSection(root, "SAVE FILES");
-        TextView saveNote = text(
-                "Saves live in <game folder>/user as GTASAsf1.b \u2026 GTASAsf8.b, so a downloaded "
-                        + "PC save can be copied there with any file manager. Saves made before this "
-                        + "build are moved over the first time the game starts.",
-                12, 0xFF7D878D, false);
-        saveNote.setPadding(0, 0, 0, dp(6));
-        root.addView(saveNote);
-
-        LinearLayout saveButtons = new LinearLayout(this);
-        saveButtons.setOrientation(LinearLayout.HORIZONTAL);
-        Button saveFolder = new Button(this);
-        saveFolder.setText("Save folder");
-        saveFolder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSaveFolder();
-            }
-        });
-        Button importButton = new Button(this);
-        importButton.setText("Import saves");
-        importButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                importSaves();
-            }
-        });
-        Button exportSaves = new Button(this);
-        exportSaves.setText("Export saves");
-        exportSaves.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                exportSaves();
-            }
-        });
-        LinearLayout.LayoutParams saveButtonParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        saveButtonParams.setMargins(0, 0, dp(6), 0);
-        saveButtons.addView(saveFolder, saveButtonParams);
-        saveButtons.addView(importButton, saveButtonParams);
-        saveButtons.addView(exportSaves, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(saveButtons, matchWrap());
-
-        // music: the PC's User Track Player reads <game folder>/user/User Tracks, so this only drops
-        // the player's own files there; the game rescans the folder on every start
-        addSection(root, "MUSIC (USER TRACKS)");
-        TextView musicNote = text(
-                "Add MP3, OGG or WAV files here and choose User Track Player on the radio. "
-                        + "The game rescans this folder each time it starts, so new songs appear "
-                        + "without a restart. Files are copied to <game folder>/user/User Tracks.",
-                12, 0xFF7D878D, false);
-        musicNote.setPadding(0, 0, 0, dp(6));
-        root.addView(musicNote);
-
-        LinearLayout musicButtons = new LinearLayout(this);
-        musicButtons.setOrientation(LinearLayout.HORIZONTAL);
-        Button addMusic = new Button(this);
-        addMusic.setText("Add music");
-        addMusic.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                addMusic();
-            }
-        });
-        Button musicFolder = new Button(this);
-        musicFolder.setText("Music folder");
-        musicFolder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showMusicFolder();
-            }
-        });
-        LinearLayout.LayoutParams musicButtonParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        musicButtonParams.setMargins(0, 0, dp(8), 0);
-        musicButtons.addView(addMusic, musicButtonParams);
-        musicButtons.addView(musicFolder, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(musicButtons, matchWrap());
-
-        // display
-        addSection(root, "DISPLAY");
-        buildResolutions();
-        resolutionSpinner = new Spinner(this);
-        ArrayAdapter<String> resolutionAdapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item, resolutionLabels);
-        resolutionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        resolutionSpinner.setAdapter(resolutionAdapter);
-        resolutionSpinner.setSelection(savedResolutionIndex());
-        addRow(root, "Resolution", resolutionSpinner, true);
-
-        fullscreenSwitch = new Switch(this);
-        fullscreenSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_FULLSCREEN, true));
-        addRow(root, "Fullscreen", fullscreenSwitch, false);
-
-        fpsSwitch = new Switch(this);
-        fpsSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_FPS, true));
-        addRow(root, "FPS counter", fpsSwitch, false);
-
-        // graphics
-        addSection(root, "GRAPHICS");
-        rendererSpinner = new Spinner(this);
-        ArrayAdapter<String> rendererAdapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item,
-                new String[]{"OpenGL ES 2 (system driver)"});
-        rendererAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        rendererSpinner.setAdapter(rendererAdapter);
-        addRow(root, "Driver", rendererSpinner, true);
-        TextView rendererNote = text(
-                "This build carries the GL ES 2 renderer. Vulkan is not compiled in.",
-                12, 0xFF7D878D, false);
-        rendererNote.setPadding(0, dp(2), 0, dp(4));
-        root.addView(rendererNote);
-
-        // the game has no shadow option of its own: this is the only place it is set
-        shadowsSpinner = new Spinner(this);
-        ArrayAdapter<String> shadowsAdapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item,
-                new String[]{"Low (default)", "Off", "High"});
-        shadowsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        shadowsSpinner.setAdapter(shadowsAdapter);
-        shadowsSpinner.setSelection(shadowsIndex(prefs.getString(LauncherSettings.KEY_SHADOWS,
-                LauncherSettings.DEFAULT_SHADOWS)));
-        addRow(root, "Shadows", shadowsSpinner, true);
-        TextView shadowsNote = text(
-                "Low draws the object, tree and light shadows but skips the map's baked ones, keeps 8 real-time "
-                        + "casters instead of 16 and updates them every other frame. Off removes ground shadows "
-                        + "entirely for the most frames; High is the PC path.",
-                12, 0xFF7D878D, false);
-        shadowsNote.setPadding(0, dp(2), 0, dp(4));
-        root.addView(shadowsNote);
-
-        // audio: a switch for a device whose OpenSL output misbehaves
-        addSection(root, "AUDIO");
-        soundSwitch = new Switch(this);
-        soundSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_AUDIO, true));
-        addRow(root, "Sound", soundSwitch, false);
-        TextView audioNote = text(
-                "Turn Sound off if the game freezes while a cutscene or the radio loads: "
-                        + "the audio engine then runs silently instead of waiting on the output.",
-                12, 0xFF7D878D, false);
-        audioNote.setPadding(0, dp(2), 0, dp(4));
-        root.addView(audioNote);
-
-        // touch controls
-        addSection(root, "TOUCH CONTROLS");
-        controlsSwitch = new Switch(this);
-        controlsSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true));
-        addRow(root, "On-screen controls", controlsSwitch, false);
-
-        lookRow = addSlider(root, "Screen touch sensitivity", 30, 250,
-                prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100));
-
-        invertXSwitch = new Switch(this);
-        invertXSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_X, false));
-        addRow(root, "Invert camera left/right", invertXSwitch, false);
-
-        invertYSwitch = new Switch(this);
-        invertYSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false));
-        addRow(root, "Invert camera up/down", invertYSwitch, false);
-
-        Button editLayout = new Button(this);
-        editLayout.setText("Edit Layout");
-        editLayout.setTextSize(15);
-        editLayout.setTypeface(editLayout.getTypeface(), android.graphics.Typeface.BOLD);
-        editLayout.setAllCaps(false);
-        editLayout.setTextColor(0xFFF0C15A);
-        GradientDrawable editBackground = new GradientDrawable();
-        editBackground.setColor(0xFF171D1E);
-        editBackground.setCornerRadius(dp(6));
-        editBackground.setStroke(dp(1), 0x66F0C15A);
-        editLayout.setBackground(editBackground);
-        editLayout.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showLayoutEditor();
-            }
-        });
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        editParams.topMargin = dp(8);
-        root.addView(editLayout, editParams);
-
-        TextView layoutNote = text(
-                "Open the layout editor to drag, resize, fade or hide each control, "
-                        + "and to add the optional D-pad. The saved layout is used by the game "
-                        + "the next time it starts.",
-                12, 0xFF7D878D, false);
-        layoutNote.setPadding(0, dp(4), 0, dp(4));
-        root.addView(layoutNote);
-
-        // community
-        addSection(root, "COMMUNITY");
-        Button discord = new Button(this);
-        discord.setText("Join the official Discord");
-        discord.setTextSize(16);
-        discord.setTypeface(discord.getTypeface(), android.graphics.Typeface.BOLD);
-        discord.setLetterSpacing(0.03f);
-        discord.setTextColor(0xFFFFFFFF);
-        GradientDrawable discordBackground = new GradientDrawable();
-        discordBackground.setColor(0xFF5865F2);
-        discordBackground.setCornerRadius(dp(6));
-        discordBackground.setStroke(dp(1), 0x66FFFFFF);
-        discord.setBackground(discordBackground);
-        LinearLayout.LayoutParams discordParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
-        discordParams.topMargin = dp(6);
-        discord.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openDiscord();
-            }
-        });
-        root.addView(discord, discordParams);
-
-        TextView discordNote = text(
-                "Updates, new builds and support: discord.gg/q7F2nTwqey",
-                12, 0xFF8B969B, false);
-        discordNote.setPadding(0, dp(6), 0, dp(4));
-        discordNote.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openDiscord();
-            }
-        });
-        root.addView(discordNote);
-
-        // play
-        Button play = new Button(this);
-        play.setText("PLAY");
-        play.setTextSize(20);
-        play.setTypeface(play.getTypeface(), android.graphics.Typeface.BOLD);
-        play.setLetterSpacing(0.18f);
-        play.setTextColor(0xFF0B0D0E);
-        GradientDrawable playBackground = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFFF7D887, 0xFFE0A93C});
-        playBackground.setCornerRadius(dp(6));
-        playBackground.setStroke(dp(1), 0x66FFFFFF);
-        play.setBackground(playBackground);
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
-        playParams.topMargin = dp(24);
-        play.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startGame();
-            }
-        });
-        root.addView(play, playParams);
-
-        TextView footer = text(
-                "CONTROLS\n"
-                        + "Touch the joystick's half of the screen to move. Drag on the other half to turn the camera. "
-                        + "Cross fires or accelerates, Square sprints or brakes, Triangle jumps or "
-                        + "pulls the handbrake, Circle enters or exits. L1/L2 and R1/R2 are the "
-                        + "shoulders, Start pauses, Select changes the camera. The joystick also "
-                        + "navigates menus and answers conversations (right = yes, left = no). "
-                        + "Move buttons with Edit Layout; the optional D-pad can be added there. "
-                        + "A paired controller works too.",
-                12, 0xFF7F8A8F, false);
-        footer.setPadding(0, dp(14), 0, 0);
-        root.addView(footer);
-
         return scroll;
     }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private TextView sectionLabel(String text, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTypeface(Ui.SANS_BOLD);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13.5f));
+        view.setLetterSpacing(0.06f);
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private void addSectionHeader(LinearLayout parent, String title, int topDp, int bottomDp,
+                                  int color) {
+        TextView view = sectionLabel(title, color);
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(topDp);
+        lp.bottomMargin = Ui.dpi(bottomDp);
+        parent.addView(view, lp);
+    }
+
+    private TextView rowTitle(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_PRIMARY);
+        view.setTypeface(Ui.SANS_SEMIBOLD);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(16.5f));
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private TextView rowSubtitle(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_MUTED);
+        view.setTypeface(Ui.SANS_REGULAR);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13f));
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private TextView footnote(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_FOOTNOTE);
+        view.setTypeface(Ui.SANS_REGULAR);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12.5f));
+        view.setIncludeFontPadding(false);
+        view.setLineSpacing(Ui.dp(2f), 1.22f);
+        return view;
+    }
+
+    private void addActionRow(LinearLayout parent, Icons.Icon icon, String title, String subtitle,
+                              Runnable action) {
+        ActionRow row = new ActionRow(this, icon, title, subtitle);
+        row.setOnClickListener(v -> action.run());
+        parent.addView(row, matchWrap());
+    }
+
+    private void addToggleRow(LinearLayout parent, String title, String subtitle, boolean checked,
+                              ToggleRow.OnCheckedChangeListener listener) {
+        ToggleRow row = new ToggleRow(this, title, subtitle, checked);
+        row.setOnCheckedChangeListener(listener);
+        parent.addView(row, matchWrap());
+    }
+
+    private View buildLeftContent(int tab) {
+        LinearLayout content = newColumnContent();
+        switch (tab) {
+            case TAB_FILES:
+                buildFilesLeft(content);
+                break;
+            case TAB_SAVES_MUSIC:
+                buildSavesLeft(content);
+                break;
+            case TAB_DISPLAY:
+                buildDisplayLeft(content);
+                break;
+            case TAB_GRAPHICS:
+                buildGraphicsLeft(content);
+                break;
+            case TAB_AUDIO:
+                buildAudioLeft(content);
+                break;
+            case TAB_TOUCH:
+                buildTouchLeft(content);
+                break;
+            case TAB_COMMUNITY:
+                buildCommunityLeft(content);
+                break;
+            default:
+                break;
+        }
+        return wrapInScroll(content);
+    }
+
+    private View buildRightContent(int tab) {
+        LinearLayout content = newColumnContent();
+        switch (tab) {
+            case TAB_FILES:
+                buildFilesRight(content);
+                break;
+            case TAB_SAVES_MUSIC:
+                buildSavesRight(content);
+                break;
+            case TAB_DISPLAY:
+                buildDisplayRight(content);
+                break;
+            case TAB_GRAPHICS:
+                buildGraphicsRight(content);
+                break;
+            case TAB_AUDIO:
+                buildAudioRight(content);
+                break;
+            case TAB_TOUCH:
+                buildTouchRight(content);
+                break;
+            case TAB_COMMUNITY:
+                buildCommunityRight(content);
+                break;
+            default:
+                break;
+        }
+        return wrapInScroll(content);
+    }
+
+    // ---- tab: FILES ------------------------------------------------------
+
+    private void buildFilesLeft(LinearLayout content) {
+        addSectionHeader(content, "GAME FOLDER", 0, 12, Ui.ACCENT_HEADER);
+        pathBox = new PathBoxView(this);
+        pathBox.setPath(currentDir().getAbsolutePath());
+        pathBox.setOnClickListener(v -> showPathDialog());
+        LinearLayout.LayoutParams pathLp = matchWrap();
+        pathLp.bottomMargin = Ui.dpi(14f);
+        content.addView(pathBox, pathLp);
+
+        addActionRow(content, Icons.Icon.FOLDER, "Choose folder",
+                "Pick the game folder yourself", this::showFolderPicker);
+        addActionRow(content, Icons.Icon.SEARCH, "Find automatically",
+                "Search this phone for the game files", () -> {
+                    if (!autoDetectGameFolder())
+                        toastLong("No game folder found. Tap Choose folder and pick the folder "
+                                + "that contains models/ and data/.");
+                    updateStatus();
+                });
+        addActionRow(content, Icons.Icon.REFRESH, "Recheck files",
+                "Scan the current folder again", this::updateStatus);
+    }
+
+    private void buildFilesRight(LinearLayout content) {
+        filesReadyHeader = sectionLabel("READY TO PLAY", Ui.ACCENT_HEADER);
+        LinearLayout.LayoutParams hp = matchWrap();
+        hp.bottomMargin = Ui.dpi(12f);
+        content.addView(filesReadyHeader, hp);
+
+        checkFiles = new ChecklistRow(this, "Game files found");
+        checkFiles.setOnClickListener(v -> {
+            if (!filesReady)
+                showFolderPicker();
+        });
+        content.addView(checkFiles, matchWrap());
+
+        checkStorage = new ChecklistRow(this, "Storage access granted");
+        checkStorage.setOnClickListener(v -> {
+            if (!accessGranted)
+                requestStorageAccess();
+        });
+        LinearLayout.LayoutParams sp = matchWrap();
+        sp.topMargin = Ui.dpi(12f);
+        content.addView(checkStorage, sp);
+
+        checkUnmodded = new ChecklistRow(this, "Unmodded, modloader removed");
+        checkUnmodded.setActionable(false);
+        LinearLayout.LayoutParams up = matchWrap();
+        up.topMargin = Ui.dpi(12f);
+        content.addView(checkUnmodded, up);
+
+        TextView footnote = footnote(
+                "Uses your own copy of GTA San Andreas v1.0.\nThe APK ships no game files.");
+        LinearLayout.LayoutParams fp = matchWrap();
+        fp.topMargin = Ui.dpi(24f);
+        content.addView(footnote, fp);
+    }
+
+    // ---- tab: SAVES & MUSIC ----------------------------------------------
+
+    private void buildSavesLeft(LinearLayout content) {
+        addSectionHeader(content, "SAVE FILES", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.FOLDER, "Save folder",
+                "Open the folder that holds your saves", this::showSaveFolder);
+        addActionRow(content, Icons.Icon.DOWNLOAD, "Import saves",
+                "Bring saves into the game", this::importSaves);
+        addActionRow(content, Icons.Icon.UPLOAD, "Export saves",
+                "Copy your saves out as a backup", this::exportSaves);
+    }
+
+    private void buildSavesRight(LinearLayout content) {
+        addSectionHeader(content, "MUSIC (USER TRACKS)", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.PLUS, "Add music",
+                "Add your own tracks", this::addMusic);
+        addActionRow(content, Icons.Icon.FOLDER, "Music folder",
+                "Open your user tracks", this::showMusicFolder);
+    }
+
+    // ---- tab: DISPLAY ----------------------------------------------------
+
+    private void buildDisplayLeft(LinearLayout content) {
+        addSectionHeader(content, "DISPLAY", 0, 8, Ui.ACCENT_HEADER);
+        resolutionRow = new ValueRow(this, "Resolution",
+                "Output size for the next launch", resolutionSizeText());
+        resolutionRow.setOnClickListener(v -> showResolutionDialog());
+        content.addView(resolutionRow, matchWrap());
+        addToggleRow(content, "Fullscreen", "Fill the display when the game starts", fullscreen,
+                (row, checked) -> fullscreen = checked);
+        addToggleRow(content, "FPS counter", "Show frame rate while playing", fpsCounter,
+                (row, checked) -> fpsCounter = checked);
+    }
+
+    private void buildDisplayRight(LinearLayout content) {
+        addSectionHeader(content, "DISPLAY INFO", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Native display", "Physical screen size",
+                nativeWidth + " x " + nativeHeight), matchWrap());
+        content.addView(new InfoRow(this, "Graphics driver",
+                "System driver, no Vulkan", "OpenGL ES 2"), matchWrap());
+        TextView note = footnote(
+                "Resolution and fullscreen changes are applied the next time you tap Play.");
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(20f);
+        content.addView(note, lp);
+    }
+
+    // ---- tab: GRAPHICS ---------------------------------------------------
+
+    private void buildGraphicsLeft(LinearLayout content) {
+        addSectionHeader(content, "GRAPHICS", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Driver", "OpenGL ES 2 (system driver)", "GLES2"),
+                matchWrap());
+
+        LinearLayout segmentBox = new LinearLayout(this);
+        segmentBox.setOrientation(LinearLayout.VERTICAL);
+        int padH = Ui.dpi(16f);
+        segmentBox.setPadding(padH, Ui.dpi(12f), padH, Ui.dpi(12f));
+        segmentBox.addView(rowTitle("Shadows"), matchWrap());
+        TextView subtitle = rowSubtitle("Ground shadow quality and update rate");
+        LinearLayout.LayoutParams subtitleLp = matchWrap();
+        subtitleLp.topMargin = Ui.dpi(3f);
+        segmentBox.addView(subtitle, subtitleLp);
+        String[] labels = {"LOW (DEFAULT)", "OFF", "HIGH"};
+        SegmentedSelector selector = new SegmentedSelector(this, labels, shadowsIndex);
+        LinearLayout.LayoutParams selectorLp = matchWrap();
+        selectorLp.topMargin = Ui.dpi(10f);
+        segmentBox.addView(selector, selectorLp);
+        selector.setOnSelectedListener(index -> shadowsIndex = index);
+        content.addView(segmentBox, matchWrap());
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.DIVIDER);
+        content.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dpi(1f))));
+    }
+
+    private void buildGraphicsRight(LinearLayout content) {
+        addSectionHeader(content, "RENDERER", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "This build carries the GL ES 2 renderer. Vulkan is not compiled in."),
+                matchWrap());
+        addSectionHeader(content, "SHADOWS", 22, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Low draws the object, tree and light shadows but skips the map's baked ones, "
+                        + "keeps 8 real-time casters instead of 16 and updates them every other "
+                        + "frame. Off removes ground shadows entirely for the most frames; High "
+                        + "is the PC path."), matchWrap());
+    }
+
+    // ---- tab: AUDIO ------------------------------------------------------
+
+    private void buildAudioLeft(LinearLayout content) {
+        addSectionHeader(content, "AUDIO", 0, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "Sound", "Game audio output", audio,
+                (row, checked) -> audio = checked);
+    }
+
+    private void buildAudioRight(LinearLayout content) {
+        addSectionHeader(content, "TROUBLESHOOTING", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Turn Sound off if the game freezes while a cutscene or the radio loads: the "
+                        + "audio engine then runs silently instead of waiting on the output."),
+                matchWrap());
+    }
+
+    // ---- tab: TOUCH CONTROLS ---------------------------------------------
+
+    private void buildTouchLeft(LinearLayout content) {
+        addSectionHeader(content, "TOUCH CONTROLS", 0, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "On-screen controls", "Draw touch controls over the game",
+                showControls, (row, checked) -> showControls = checked);
+        SliderView sensitivity = new SliderView(this, "Screen touch sensitivity",
+                "Camera drag speed when touching the screen", 30, 250, lookSensitivity, 1, "%");
+        sensitivity.setOnValueChangedListener((view, value) -> lookSensitivity = value);
+        content.addView(sensitivity, matchWrap());
+        addToggleRow(content, "Invert camera left/right", "Reverse horizontal camera drag",
+                invertX, (row, checked) -> invertX = checked);
+        addToggleRow(content, "Invert camera up/down", "Reverse vertical camera drag",
+                invertY, (row, checked) -> invertY = checked);
+    }
+
+    private void buildTouchRight(LinearLayout content) {
+        addSectionHeader(content, "LAYOUT EDITOR", 0, 10, Ui.ACCENT_HEADER);
+        LauncherButton editLayout = new LauncherButton(this);
+        editLayout.setStyle(LauncherButton.STYLE_SECONDARY);
+        editLayout.setLabel("Edit Layout");
+        editLayout.setOnClickListener(v -> showLayoutEditor());
+        content.addView(editLayout, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
+
+        TextView layoutNote = footnote(
+                "Open the layout editor to drag, resize, fade or hide each control, and to add "
+                        + "the optional D-pad. The saved layout is used by the game the next time "
+                        + "it starts.");
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(12f);
+        content.addView(layoutNote, lp);
+
+        addSectionHeader(content, "CONTROLS", 20, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Touch the joystick's half of the screen to move. Drag on the other half to "
+                        + "turn the camera. Cross fires or accelerates, Square sprints or brakes, "
+                        + "Triangle jumps or pulls the handbrake, Circle enters or exits. L1/L2 "
+                        + "and R1/R2 are the shoulders, Start pauses, Select changes the camera. "
+                        + "The joystick also navigates menus and answers conversations (right = "
+                        + "yes, left = no). Move buttons with Edit Layout; the optional D-pad "
+                        + "can be added there. A paired controller works too."), matchWrap());
+    }
+
+    // ---- tab: COMMUNITY --------------------------------------------------
+
+    private void buildCommunityLeft(LinearLayout content) {
+        addSectionHeader(content, "COMMUNITY", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.CHAT, "Join the official Discord",
+                "Updates, new builds and support", this::openDiscord);
+        addActionRow(content, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
+                "Copy the latest game log to the clipboard", this::copyLog);
+    }
+
+    private void buildCommunityRight(LinearLayout content) {
+        addSectionHeader(content, "ABOUT", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Build", null, installedVersion()), matchWrap());
+        content.addView(new InfoRow(this, "Renderer", null, "OpenGL ES 2"), matchWrap());
+        TextView about = footnote(
+                "Uses your own copy of GTA San Andreas v1.0. The APK ships no game files."
+                        + "\n\nSupport and updates: discord.gg/q7F2nTwqey"
+                        + "\nBuild channel: " + BUILD_CHANNEL);
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(20f);
+        content.addView(about, lp);
+    }
+
+    // ---- resolutions and dialogs ----------------------------------------
 
     private void buildResolutions() {
         Display display = getWindowManager().getDefaultDisplay();
@@ -592,19 +964,14 @@ public class GateActivity extends Activity {
         for (int[] size : common)
             extra.add(size);
 
-        Collections.sort(extra, new Comparator<int[]>() {
-            @Override
-            public int compare(int[] a, int[] b) {
-                if (a[0] != b[0])
-                    return b[0] - a[0];
-                return b[1] - a[1];
-            }
+        Collections.sort(extra, (a, b) -> {
+            if (a[0] != b[0])
+                return b[0] - a[0];
+            return b[1] - a[1];
         });
         for (int[] size : extra)
             addResolution(size[0], size[1], null, seen);
 
-        // a screen smaller than the game's smallest mode still gets an entry; the
-        // port then takes the display's largest mode by itself
         if (resolutions.isEmpty()) {
             resolutions.add(new int[]{nativeWidth, nativeHeight});
             resolutionLabels.add("Native (" + nativeWidth + " x " + nativeHeight + ")");
@@ -631,101 +998,151 @@ public class GateActivity extends Activity {
         return 0;
     }
 
-    private void addSection(LinearLayout root, String title) {
-        TextView section = text(title, 12, 0xFFF0C15A, true);
-        section.setLetterSpacing(0.22f);
-        section.setPadding(0, dp(24), 0, dp(7));
-        root.addView(section);
+    private int clampResolutionIndex(int index) {
+        if (resolutions.isEmpty())
+            return 0;
+        return Math.max(0, Math.min(resolutions.size() - 1, index));
     }
 
-    private GradientDrawable card() {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(0xFF141A1B);
-        background.setCornerRadius(dp(7));
-        background.setStroke(dp(1), 0x1FFFFFFF);
-        return background;
+    private int[] selectedResolution() {
+        if (resolutions.isEmpty() || resolutionIndex < 0)
+            return new int[]{nativeWidth, nativeHeight};
+        return resolutions.get(Math.min(resolutions.size() - 1, resolutionIndex));
     }
 
-    private void addRow(LinearLayout root, String label, View control, boolean wide) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(8), dp(12), dp(8));
-        row.setBackground(card());
-        TextView name = text(label, 15, 0xFFE8ECEE, false);
-        row.addView(name, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (wide) {
-            row.addView(control, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        } else {
-            row.addView(control, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private String resolutionSizeText() {
+        int[] size = selectedResolution();
+        return size[0] + " x " + size[1];
+    }
+
+    private static int shadowsIndex(String value) {
+        if ("off".equals(value))
+            return 1;
+        if ("high".equals(value))
+            return 2;
+        return 0;
+    }
+
+    private String selectedShadows() {
+        if (shadowsIndex == 1)
+            return "off";
+        if (shadowsIndex == 2)
+            return "high";
+        return "low";
+    }
+
+    private void showPathDialog() {
+        final LauncherEditText input = new LauncherEditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint(LauncherSettings.DEFAULT_DIR);
+        input.setText(currentDir().getAbsolutePath());
+        LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("Game folder")
+                .setMessage("Enter the folder that contains models/ and data/.")
+                .setContentView(input)
+                .addAction("Cancel", LauncherButton.STYLE_GHOST, null)
+                .addAction("Save", LauncherButton.STYLE_PRIMARY, () -> {
+                    String value = input.getText().toString().trim();
+                    gameFolderPath = value.isEmpty() ? LauncherSettings.DEFAULT_DIR : value;
+                    updateStatus();
+                })
+                .setInitialFocus(input, true);
+        showDialog(dialog);
+    }
+
+    private void showResolutionDialog() {
+        final LauncherDialog dialog = new LauncherDialog(this).setTitle("Resolution");
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < resolutionLabels.size(); i++) {
+            final int index = i;
+            OptionRow row = new OptionRow(this, resolutionLabels.get(i));
+            row.setSelected(i == resolutionIndex);
+            row.setShowDivider(i < resolutionLabels.size() - 1);
+            row.setOnClickListener(v -> {
+                resolutionIndex = clampResolutionIndex(index);
+                if (resolutionRow != null)
+                    resolutionRow.setValue(resolutionSizeText());
+                dialog.dismiss();
+            });
+            list.addView(row, matchWrap());
         }
-        LinearLayout.LayoutParams params = matchWrap();
-        params.bottomMargin = dp(4);
-        root.addView(row, params);
+        dialog.setContentView(list);
+        dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
+        showDialog(dialog);
     }
 
-    private SliderRow addSlider(LinearLayout root, String label, final int min, final int max, int initial) {
-        final SliderRow row = new SliderRow();
-        row.min = min;
-        row.max = max;
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(12), dp(2));
-        TextView name = text(label, 15, 0xFFE8ECEE, false);
-        row.value = text("", 15, 0xFFF0C15A, true);
-        row.value.setGravity(Gravity.RIGHT);
-        header.addView(name, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(row.value);
-        root.addView(header, matchWrap());
-
-        row.bar = new SeekBar(this);
-        row.bar.setMax(max - min);
-        row.bar.setProgress(Math.max(0, Math.min(max - min, initial - min)));
-        row.bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                row.value.setText(row.get() + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
-        });
-        row.value.setText(row.get() + "%");
-        root.addView(row.bar, matchWrap());
-        return row;
+    private void showSaveFolder() {
+        final String path = saveFolder().getAbsolutePath();
+        LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("Save files")
+                .setMessage(path + "\n\n"
+                        + "The game reads GTASAsf1.b \u2026 GTASAsf8.b from this folder when "
+                        + "LOAD GAME opens, and writes your saves here. Copy a PC save into it "
+                        + "with any file manager, or tap Import saves.")
+                .addAction("Close", LauncherButton.STYLE_GHOST, null)
+                .addAction("Import", LauncherButton.STYLE_SECONDARY, this::importSaves)
+                .addAction("Copy path", LauncherButton.STYLE_PRIMARY, () -> {
+                    ClipboardManager clipboard =
+                            (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null)
+                        clipboard.setPrimaryClip(ClipData.newPlainText(
+                                "GTA SA Port saves", path));
+                    toast("Save folder path copied");
+                });
+        showDialog(dialog);
     }
 
-    private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    private void showMusicFolder() {
+        final String path = musicFolder().getAbsolutePath();
+        LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("User tracks")
+                .setMessage(path + "\n\n"
+                        + "Put MP3, OGG or WAV files here (or tap Add music). In the game, "
+                        + "choose the User Track Player radio station. The list is rebuilt every "
+                        + "time the game starts.")
+                .addAction("Close", LauncherButton.STYLE_GHOST, null)
+                .addAction("Copy path", LauncherButton.STYLE_PRIMARY, () -> {
+                    ClipboardManager clipboard =
+                            (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null)
+                        clipboard.setPrimaryClip(ClipData.newPlainText(
+                                "GTA SA Port user tracks", path));
+                    toast("Music folder path copied");
+                });
+        showDialog(dialog);
     }
 
-    private TextView text(String value, float size, int color, boolean bold) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        if (bold)
-            view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
-        return view;
+    private void showStorageDialog() {
+        LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("Storage access")
+                .setMessage("GTA SA Port reads your own game files from:\n\n"
+                        + currentDir().getAbsolutePath()
+                        + "\n\nAndroid needs \"All files access\" for that folder.")
+                .addAction("Not now", LauncherButton.STYLE_GHOST, null)
+                .addAction("Grant", LauncherButton.STYLE_PRIMARY, this::requestStorageAccess);
+        showDialog(dialog);
     }
 
-    private int dp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+    private void showFilesDialog(File dir) {
+        LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("Game files needed")
+                .setMessage("GTA SA Port does not include the game.\n\n"
+                        + "Copy your own GTA San Andreas PC v1.0 files into any folder you "
+                        + "like, then point the port at it. The default is:\n\n"
+                        + dir.getAbsolutePath()
+                        + "\n\nThe folder must contain models/, data/, audio/, anim/, text/ and "
+                        + "movies/ (at least models/gta3.img and data/gta.dat).\n\n"
+                        + "Use a USB cable from a PC or a file manager to copy them, then tap "
+                        + "Recheck. If you already put them somewhere else, tap Choose folder.")
+                .addAction("Close", LauncherButton.STYLE_GHOST, null)
+                .addAction("Choose folder", LauncherButton.STYLE_SECONDARY,
+                        this::showFolderPicker)
+                .addAction("Recheck", LauncherButton.STYLE_PRIMARY, this::updateStatus);
+        showDialog(dialog);
     }
 
-    // ---- touch layout editor ---------------------------------------------
+    // ---- touch layout editor --------------------------------------------
 
     private void showLayoutEditor() {
         if (layoutEditor != null)
@@ -734,114 +1151,61 @@ public class GateActivity extends Activity {
         final TouchLayoutEditorView editor =
                 new TouchLayoutEditorView(this, TouchLayout.load(prefs));
         layoutEditor = editor;
-        editor.setListener(new TouchLayoutEditorView.Listener() {
-            @Override
-            public void onEditorChanged() {
-                updateEditorButtons();
-            }
-        });
+        editor.setListener(this::updateEditorButtons);
         rootFrame.addView(editor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        editorToolbarHost = new FrameLayout(this);
         editorToolbar = new LinearLayout(this);
         editorToolbar.setOrientation(LinearLayout.HORIZONTAL);
         editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        editorToolbar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        GradientDrawable toolbarBackground = new GradientDrawable();
-        toolbarBackground.setColor(0xF20D0F10);
-        toolbarBackground.setStroke(dp(1), 0x24FFFFFF);
-        editorToolbar.setBackground(toolbarBackground);
+        editorToolbar.setPadding(Ui.dpi(4f), Ui.dpi(4f), Ui.dpi(4f), Ui.dpi(4f));
+        editorToolbar.setBackground(Ui.rounded(0xF2161210, Ui.BORDER_SUBTLE, 10f, 1f));
+        editorToolbar.setClipChildren(false);
+        editorToolbar.setClipToPadding(false);
 
-        undoButton = editorButton("Undo", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                editor.undo();
-            }
-        });
-        redoButton = editorButton("Redo", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                editor.redo();
-            }
-        });
-        propsButton = editorButton("Props", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPropsDialog();
-            }
-        });
-        Button addButton = editorButton("+ Add", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showAddDialog();
-            }
-        });
-        Button saveButton = editorButton("Save", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                saveLayoutAndClose();
-            }
-        });
-        saveButton.setTextColor(0xFFF0C15A);
-        accentButton(saveButton);
+        undoButton = makeToolbarButton("Undo", LauncherButton.STYLE_SECONDARY,
+                () -> editor.undo());
+        redoButton = makeToolbarButton("Redo", LauncherButton.STYLE_SECONDARY,
+                () -> editor.redo());
+        propsButton = makeToolbarButton("Props", LauncherButton.STYLE_SECONDARY,
+                this::showPropsDialog);
+        LauncherButton addButton = makeToolbarButton("+ Add", LauncherButton.STYLE_SECONDARY,
+                this::showAddDialog);
+        LauncherButton saveButton = makeToolbarButton("Save", LauncherButton.STYLE_PRIMARY,
+                this::saveLayoutAndClose);
+        addToolbarButton(undoButton);
+        addToolbarButton(redoButton);
+        addToolbarButton(propsButton);
+        addToolbarButton(addButton);
+        addToolbarButton(saveButton);
 
-        addToolbarButton(editorToolbar, undoButton);
-        addToolbarButton(editorToolbar, redoButton);
-        addToolbarButton(editorToolbar, propsButton);
-        addToolbarButton(editorToolbar, addButton);
-        addToolbarButton(editorToolbar, saveButton);
-
-        FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        toolbarParams.gravity = Gravity.TOP;
-        rootFrame.addView(editorToolbar, toolbarParams);
+        FrameLayout.LayoutParams toolbarLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(56f), Gravity.TOP);
+        editorToolbarHost.addView(editorToolbar, toolbarLp);
+        rootFrame.addView(editorToolbarHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyChromeInsets();
         updateEditorButtons();
+        if (toast != null)
+            toast.bringToFront();
         editor.requestFocus();
     }
 
-    private Button editorButton(String label, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(12);
-        button.setAllCaps(false);
-        button.setTextColor(0xFFE8ECEE);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
-        button.setPadding(dp(2), 0, dp(2), 0);
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[]{-android.R.attr.state_enabled},
-                flatButton(0xFF101315, 0x1AFFFFFF));
-        background.addState(new int[]{android.R.attr.state_pressed},
-                flatButton(0xFF242B30, 0x66FFFFFF));
-        background.addState(new int[]{}, flatButton(0xFF171B1E, 0x47FFFFFF));
-        button.setBackground(background);
-        button.setOnClickListener(listener);
+    private LauncherButton makeToolbarButton(String label, int style, Runnable action) {
+        LauncherButton button = new LauncherButton(this);
+        button.setStyle(style);
+        button.setLabel(label);
+        button.setOnClickListener(v -> action.run());
         return button;
     }
 
-    private GradientDrawable flatButton(int fill, int stroke) {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(fill);
-        background.setCornerRadius(dp(8));
-        background.setStroke(dp(1), stroke);
-        return background;
-    }
-
-    private void accentButton(Button button) {
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[]{android.R.attr.state_pressed},
-                flatButton(0xFF332C1A, 0xB3F0C15A));
-        background.addState(new int[]{}, flatButton(0xFF1D1A12, 0x73F0C15A));
-        button.setBackground(background);
-    }
-
-    private void addToolbarButton(LinearLayout bar, Button button) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        params.setMargins(dp(3), 0, dp(3), 0);
-        bar.addView(button, params);
+    private void addToolbarButton(LauncherButton button) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMarginStart(Ui.dpi(3f));
+        lp.setMarginEnd(Ui.dpi(3f));
+        editorToolbar.addView(button, lp);
     }
 
     private void updateEditorButtons() {
@@ -860,20 +1224,23 @@ public class GateActivity extends Activity {
             return;
         layoutEditor.layout().save(prefs);
         closeLayoutEditor();
-        Toast.makeText(this, "Touch layout saved", Toast.LENGTH_SHORT).show();
+        toast("Touch layout saved");
     }
 
     private void closeLayoutEditor() {
         if (layoutEditor == null)
             return;
-        if (editorToolbar != null)
-            rootFrame.removeView(editorToolbar);
+        if (editorToolbarHost != null)
+            rootFrame.removeView(editorToolbarHost);
         rootFrame.removeView(layoutEditor);
         layoutEditor = null;
+        editorToolbarHost = null;
         editorToolbar = null;
         undoButton = null;
         redoButton = null;
         propsButton = null;
+        if (toast != null)
+            toast.bringToFront();
     }
 
     private void showAddDialog() {
@@ -891,20 +1258,26 @@ public class GateActivity extends Activity {
             labels.add(item.isStick() ? "Joystick" : item.label);
         }
         if (ids.isEmpty()) {
-            Toast.makeText(this, "Every control is already on the layout", Toast.LENGTH_SHORT).show();
+            toast("Every control is already on the layout");
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Add control")
-                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (layoutEditor != null && layoutEditor.addItem(ids.get(which)))
-                            updateEditorButtons();
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final LauncherDialog dialog = new LauncherDialog(this).setTitle("Add control");
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < ids.size(); i++) {
+            final int index = i;
+            OptionRow row = new OptionRow(this, labels.get(i));
+            row.setShowDivider(i < ids.size() - 1);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (layoutEditor != null && layoutEditor.addItem(ids.get(index)))
+                    updateEditorButtons();
+            });
+            list.addView(row, matchWrap());
+        }
+        dialog.setContentView(list);
+        dialog.addAction("Cancel", LauncherButton.STYLE_GHOST, null);
+        showDialog(dialog);
     }
 
     private void showPropsDialog() {
@@ -912,127 +1285,64 @@ public class GateActivity extends Activity {
             return;
         final TouchLayout.Item item = layoutEditor.selectedItem();
         if (item == null) {
-            Toast.makeText(this, "Select a control first", Toast.LENGTH_SHORT).show();
+            toast("Select a control first");
             return;
         }
+        final boolean stick = item.isStick();
+        final int[] opacity = {Math.round(item.opacity * 100f)};
+        final int[] width = {Math.round(item.w * 100f)};
+        final int[] height = {Math.round(item.h * 100f)};
+        final boolean[] visible = {item.visible};
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(8), dp(20), dp(4));
 
-        final TextView opacityLabel = text("Opacity  " + Math.round(item.opacity * 100f) + "%",
-                13, 0xFFE8ECEE, false);
-        content.addView(opacityLabel);
-        SeekBar opacityBar = new SeekBar(this);
-        opacityBar.setMax(90);
-        opacityBar.setProgress(Math.max(0, Math.round(item.opacity * 100f) - 10));
-        opacityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                opacityLabel.setText("Opacity  " + (progress + 10) + "%");
-            }
+        SliderView opacitySlider = new SliderView(this, "Opacity", "", 10, 100,
+                opacity[0], 1, "%");
+        opacitySlider.setOnValueChangedListener((view, value) -> opacity[0] = value);
+        content.addView(opacitySlider, matchWrap());
 
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
+        SliderView widthSlider = new SliderView(this, stick ? "Size" : "Width", "",
+                4, 60, width[0], 1, "%");
+        widthSlider.setOnValueChangedListener((view, value) -> width[0] = value);
+        content.addView(widthSlider, matchWrap());
 
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
-        });
-        content.addView(opacityBar);
-
-        final boolean stick = item.isStick();
-        final TextView widthLabel = text(stick
-                        ? "Size  " + Math.round(item.w * 100f) + "%"
-                        : "Width  " + Math.round(item.w * 100f) + "%",
-                13, 0xFFE8ECEE, false);
-        content.addView(widthLabel);
-        SeekBar widthBar = new SeekBar(this);
-        widthBar.setMax(56);
-        widthBar.setProgress(Math.max(0, Math.round(item.w * 100f) - 4));
-        final SeekBar heightBar = new SeekBar(this);
-        heightBar.setMax(56);
-        heightBar.setProgress(Math.max(0, Math.round(item.h * 100f) - 4));
-        widthBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (stick)
-                    widthLabel.setText("Size  " + (progress + 4) + "%");
-                else
-                    widthLabel.setText("Width  " + (progress + 4) + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
-        });
-        content.addView(widthBar);
-
-        final TextView heightLabel = text("Height  " + Math.round(item.h * 100f) + "%",
-                13, 0xFFE8ECEE, false);
         if (!stick) {
-            content.addView(heightLabel);
-            heightBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    heightLabel.setText("Height  " + (progress + 4) + "%");
-                }
-
-                @Override
-                public void onStartTrackingTouch(SeekBar seekBar) {
-                }
-
-                @Override
-                public void onStopTrackingTouch(SeekBar seekBar) {
-                }
-            });
-            content.addView(heightBar);
+            SliderView heightSlider = new SliderView(this, "Height", "", 4, 60,
+                    height[0], 1, "%");
+            heightSlider.setOnValueChangedListener((view, value) -> height[0] = value);
+            content.addView(heightSlider, matchWrap());
         }
 
-        LinearLayout visibleRow = new LinearLayout(this);
-        visibleRow.setOrientation(LinearLayout.HORIZONTAL);
-        visibleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView visibleLabel = text("Visible", 13, 0xFFE8ECEE, false);
-        final Switch visibleSwitch = new Switch(this);
-        visibleSwitch.setChecked(item.visible);
-        visibleRow.addView(visibleLabel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        visibleRow.addView(visibleSwitch);
-        content.addView(visibleRow);
+        ToggleRow visibleRow = new ToggleRow(this, "Visible", "", item.visible);
+        visibleRow.setOnCheckedChangeListener((row, checked) -> visible[0] = checked);
+        content.addView(visibleRow, matchWrap());
 
-        new AlertDialog.Builder(this)
+        LauncherDialog dialog = new LauncherDialog(this)
                 .setTitle(item.label)
-                .setView(content)
-                .setPositiveButton("Apply", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        int width = widthBar.getProgress() + 4;
-                        int height = stick ? width : heightBar.getProgress() + 4;
-                        layoutEditor.updateSelected(opacityBar.getProgress() + 10,
-                                width, height, visibleSwitch.isChecked());
-                        updateEditorButtons();
-                    }
-                })
-                .setNeutralButton("Remove", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
+                .setContentView(content)
+                .addAction("Remove", LauncherButton.STYLE_DESTRUCTIVE, () -> {
+                    if (layoutEditor != null) {
                         layoutEditor.removeSelected();
                         updateEditorButtons();
                     }
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .addAction("Cancel", LauncherButton.STYLE_GHOST, null)
+                .addAction("Apply", LauncherButton.STYLE_PRIMARY, () -> {
+                    if (layoutEditor != null) {
+                        int w = width[0];
+                        int h = stick ? w : height[0];
+                        layoutEditor.updateSelected(opacity[0], w, h, visible[0]);
+                        updateEditorButtons();
+                    }
+                });
+        showDialog(dialog);
     }
 
     // ---- game files and access -------------------------------------------
 
     private File currentDir() {
-        String path = dirField != null ? dirField.getText().toString().trim() : "";
+        String path = gameFolderPath != null ? gameFolderPath.trim() : "";
         if (path.isEmpty())
             path = LauncherSettings.DEFAULT_DIR;
         return new File(path);
@@ -1050,79 +1360,45 @@ public class GateActivity extends Activity {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void updateStatus() {
-        if (status == null)
-            return;
-        File dir = currentDir();
-        boolean files = gameFilesPresent(dir);
-        boolean access = hasStorageAccess();
-        StringBuilder out = new StringBuilder();
-        out.append(files ? "Game files found \u2713" : "Game files not found");
-        out.append('\n').append(dir.getAbsolutePath());
-        out.append('\n').append(access ? "Storage access: granted" : "Storage access: needed");
-        out.append('\n').append("Unmodded build \u00b7 modloader removed");
-        status.setText(out.toString());
-        status.setTextColor(files && access ? 0xFF9BE59B : 0xFFFFC777);
-    }
-
     private void startGame() {
+        if (launching)
+            return;
         saveSettings();
         File dir = currentDir();
         if (!hasStorageAccess()) {
+            updateStatus();
             showStorageDialog();
             return;
         }
         if (!gameFilesPresent(dir)) {
+            updateStatus();
             showFilesDialog(dir);
             return;
         }
         if (!writeLauncherConf(dir))
             return;
+        launching = true;
+        updatePlayState();
         startActivity(new Intent(this, GameActivity.class));
     }
 
     private void saveSettings() {
-        if (prefs == null || dirField == null)
+        if (prefs == null)
             return;
         int[] size = selectedResolution();
         prefs.edit()
-                .putString(LauncherSettings.KEY_DIR, dirField.getText().toString().trim())
+                .putString(LauncherSettings.KEY_DIR, currentDir().getAbsolutePath())
                 .putString(LauncherSettings.KEY_RESOLUTION, size[0] + "x" + size[1])
-                .putBoolean(LauncherSettings.KEY_FULLSCREEN, fullscreenSwitch.isChecked())
+                .putBoolean(LauncherSettings.KEY_FULLSCREEN, fullscreen)
                 .putString(LauncherSettings.KEY_RENDERER, LauncherSettings.RENDERER)
-                .putBoolean(LauncherSettings.KEY_FPS, fpsSwitch.isChecked())
-                .putBoolean(LauncherSettings.KEY_CONTROLS, controlsSwitch.isChecked())
-                .putBoolean(LauncherSettings.KEY_AUDIO, soundSwitch.isChecked())
-                .putInt(LauncherSettings.KEY_LOOK_SENSITIVITY, lookRow.get())
-                .putBoolean(LauncherSettings.KEY_LOOK_INVERT_X, invertXSwitch.isChecked())
-                .putBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, invertYSwitch.isChecked())
+                .putBoolean(LauncherSettings.KEY_FPS, fpsCounter)
+                .putBoolean(LauncherSettings.KEY_CONTROLS, showControls)
+                .putBoolean(LauncherSettings.KEY_AUDIO, audio)
+                .putInt(LauncherSettings.KEY_LOOK_SENSITIVITY, lookSensitivity)
+                .putBoolean(LauncherSettings.KEY_LOOK_INVERT_X, invertX)
+                .putBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, invertY)
                 .putString(LauncherSettings.KEY_SHADOWS, selectedShadows())
                 .apply();
-    }
-
-    private int[] selectedResolution() {
-        int index = resolutionSpinner.getSelectedItemPosition();
-        if (resolutions.isEmpty() || index < 0)
-            return new int[]{nativeWidth, nativeHeight};
-        return resolutions.get(Math.min(resolutions.size() - 1, index));
-    }
-
-    /** The Shadows spinner's rows: Low (the default), Off, High. */
-    private static int shadowsIndex(String value) {
-        if ("off".equals(value))
-            return 1;
-        if ("high".equals(value))
-            return 2;
-        return 0;
-    }
-
-    private String selectedShadows() {
-        int index = shadowsSpinner.getSelectedItemPosition();
-        if (index == 1)
-            return "off";
-        if (index == 2)
-            return "high";
-        return "low";
     }
 
     /** The native entry point (main.c) reads these before starting the game. */
@@ -1131,18 +1407,15 @@ public class GateActivity extends Activity {
         StringBuilder out = new StringBuilder();
         out.append("datadir=").append(dir.getAbsolutePath()).append('\n');
         out.append("resolution=").append(size[0]).append('x').append(size[1]).append('\n');
-        out.append("fullscreen=").append(fullscreenSwitch.isChecked() ? 1 : 0).append('\n');
+        out.append("fullscreen=").append(fullscreen ? 1 : 0).append('\n');
         out.append("renderer=").append(LauncherSettings.RENDERER).append('\n');
-        out.append("audio=").append(soundSwitch.isChecked() ? "on" : "off").append('\n');
+        out.append("audio=").append(audio ? "on" : "off").append('\n');
         out.append("shadows=").append(selectedShadows()).append('\n');
-        try {
-            FileWriter writer = new FileWriter(new File(getFilesDir(), "launcher.conf"));
+        try (FileWriter writer = new FileWriter(new File(getFilesDir(), "launcher.conf"))) {
             writer.write(out.toString());
-            writer.close();
             return true;
         } catch (IOException e) {
-            Toast.makeText(this, "Could not write the launcher settings: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            toastLong("Could not write the launcher settings: " + e.getMessage());
             return false;
         }
     }
@@ -1153,49 +1426,19 @@ public class GateActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_URL)));
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this,
-                    "No browser or Discord app found. The invite is discord.gg/q7F2nTwqey",
-                    Toast.LENGTH_LONG).show();
+            toastLong("No browser or Discord app found. The invite is discord.gg/q7F2nTwqey");
         }
     }
 
     // ---- save files ---------------------------------------------------------
 
-    /** The game's save folder: <game folder>/user (main.c creates and uses the same one). */
     private File saveFolder() {
         return new File(currentDir(), "user");
     }
 
-    private void showSaveFolder() {
-        final String path = saveFolder().getAbsolutePath();
-        new AlertDialog.Builder(this)
-                .setTitle("Save files")
-                .setMessage(path + "\n\n"
-                        + "The game reads GTASAsf1.b \u2026 GTASAsf8.b from this folder when LOAD GAME "
-                        + "opens, and writes your saves here. Copy a PC save into it with any file "
-                        + "manager, or tap Import saves.")
-                .setPositiveButton("Copy path", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        ClipboardManager clipboard =
-                                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("GTA SA Port saves", path));
-                        Toast.makeText(GateActivity.this, "Save folder path copied",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNeutralButton("Import", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        importSaves();
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
     private void importSaves() {
         if (!hasStorageAccess()) {
+            updateStatus();
             showStorageDialog();
             return;
         }
@@ -1206,7 +1449,7 @@ public class GateActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_IMPORT_SAVES);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No file picker found on this device", Toast.LENGTH_LONG).show();
+            toastLong("No file picker found on this device");
         }
     }
 
@@ -1227,8 +1470,8 @@ public class GateActivity extends Activity {
         if (requestCode == REQUEST_IMPORT_SAVES) {
             int copied = copySaves(uris);
             if (copied > 0)
-                Toast.makeText(this, "Imported " + copied + " save" + (copied == 1 ? "" : "s")
-                        + " into " + saveFolder().getAbsolutePath(), Toast.LENGTH_LONG).show();
+                toastLong("Imported " + copied + " save" + (copied == 1 ? "" : "s")
+                        + " into " + saveFolder().getAbsolutePath());
         } else {
             int[] copied = copyMusic(uris);
             String text = copied[0] == 0 ? "No music added"
@@ -1236,16 +1479,16 @@ public class GateActivity extends Activity {
             if (copied[1] > 0)
                 text += " \u00b7 skipped " + copied[1] + " file"
                         + (copied[1] == 1 ? "" : "s") + " (only MP3, OGG and WAV play)";
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+            toastLong(text);
         }
     }
 
-    /** Copies picked files into the save folder as GTASAsf1.b … GTASAsf8.b. Returns how many were copied. */
+    /** Copies picked files into the save folder as GTASAsf1.b … GTASAsf8.b. */
     private int copySaves(List<Uri> uris) {
         File folder = saveFolder();
         if (!folder.isDirectory() && !folder.mkdirs()) {
-            Toast.makeText(this, "Could not create " + folder.getAbsolutePath()
-                    + ". Grant storage access.", Toast.LENGTH_LONG).show();
+            toastLong("Could not create " + folder.getAbsolutePath()
+                    + ". Grant storage access.");
             return 0;
         }
         int copied = 0;
@@ -1255,8 +1498,7 @@ public class GateActivity extends Activity {
             if (slot < 0)
                 slot = firstFreeSlot(folder);
             if (slot < 0) {
-                Toast.makeText(this, "All eight save slots are full. Delete one first.",
-                        Toast.LENGTH_LONG).show();
+                toastLong("All eight save slots are full. Delete one first.");
                 break;
             }
             File target = new File(folder, "GTASAsf" + slot + ".b");
@@ -1273,8 +1515,7 @@ public class GateActivity extends Activity {
                     out.write(buffer, 0, count);
                 copied++;
             } catch (IOException e) {
-                Toast.makeText(this, "Could not read " + name + ": " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
+                toastLong("Could not read " + name + ": " + e.getMessage());
             } finally {
                 closeQuietly(in);
                 closeQuietly(out);
@@ -1288,8 +1529,7 @@ public class GateActivity extends Activity {
         File outDir = new File(Environment.getExternalStoragePublicDirectory(
                 Environment.DIRECTORY_DOWNLOADS), "GTA-SA-Port/saves");
         if (!outDir.isDirectory() && !outDir.mkdirs()) {
-            Toast.makeText(this, "Could not create " + outDir.getAbsolutePath(),
-                    Toast.LENGTH_LONG).show();
+            toastLong("Could not create " + outDir.getAbsolutePath());
             return;
         }
         File[] files = folder.listFiles();
@@ -1316,20 +1556,20 @@ public class GateActivity extends Activity {
                 }
             }
         }
-        Toast.makeText(this, copied == 0 ? "No saves to export yet"
+        toastLong(copied == 0 ? "No saves to export yet"
                 : "Exported " + copied + " save" + (copied == 1 ? "" : "s") + " to "
-                        + outDir.getAbsolutePath(), Toast.LENGTH_LONG).show();
+                        + outDir.getAbsolutePath());
     }
 
     // ---- music (the PC's User Track Player) ---------------------------------
 
-    /** The player's music folder: <game folder>/user/User Tracks (InitUserDirectories makes it too). */
     private File musicFolder() {
         return new File(saveFolder(), "User Tracks");
     }
 
     private void addMusic() {
         if (!hasStorageAccess()) {
+            updateStatus();
             showStorageDialog();
             return;
         }
@@ -1343,38 +1583,16 @@ public class GateActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_ADD_MUSIC);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No file picker found on this device", Toast.LENGTH_LONG).show();
+            toastLong("No file picker found on this device");
         }
-    }
-
-    private void showMusicFolder() {
-        final String path = musicFolder().getAbsolutePath();
-        new AlertDialog.Builder(this)
-                .setTitle("User tracks")
-                .setMessage(path + "\n\n"
-                        + "Put MP3, OGG or WAV files here (or tap Add music). In the game, choose "
-                        + "the User Track Player radio station. The list is rebuilt every time the "
-                        + "game starts.")
-                .setPositiveButton("Copy path", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        ClipboardManager clipboard =
-                                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("GTA SA Port user tracks", path));
-                        Toast.makeText(GateActivity.this, "Music folder path copied",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
     }
 
     /** Copies picked audio files into User Tracks: {added, skipped}. */
     private int[] copyMusic(List<Uri> uris) {
         File folder = musicFolder();
         if (!folder.isDirectory() && !folder.mkdirs()) {
-            Toast.makeText(this, "Could not create " + folder.getAbsolutePath()
-                    + ". Grant storage access.", Toast.LENGTH_LONG).show();
+            toastLong("Could not create " + folder.getAbsolutePath()
+                    + ". Grant storage access.");
             return new int[]{0, uris.size()};
         }
         int copied = 0;
@@ -1385,7 +1603,6 @@ public class GateActivity extends Activity {
                 skipped++;
                 continue;
             }
-            // the scan writes backslash-separated paths, so a backslash in the name would break it
             String clean = new File(name).getName().replace('\\', '_');
             if (clean.isEmpty() || clean.equals(".") || clean.equals(".."))
                 clean = "track" + (copied + 1) + ".mp3";
@@ -1406,8 +1623,7 @@ public class GateActivity extends Activity {
                 skipped++;
                 if (target.isFile())
                     target.delete();
-                Toast.makeText(this, "Could not read " + name + ": " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
+                toastLong("Could not read " + name + ": " + e.getMessage());
             } finally {
                 closeQuietly(in);
                 closeQuietly(out);
@@ -1419,7 +1635,7 @@ public class GateActivity extends Activity {
     private static boolean isMusicFile(String name) {
         if (name == null)
             return false;
-        String lower = name.toLowerCase(java.util.Locale.US);
+        String lower = name.toLowerCase(Locale.US);
         return lower.endsWith(".mp3") || lower.endsWith(".ogg") || lower.endsWith(".wav");
     }
 
@@ -1443,7 +1659,7 @@ public class GateActivity extends Activity {
     private static int saveSlot(String name) {
         if (name == null)
             return -1;
-        String lower = name.toLowerCase(java.util.Locale.US);
+        String lower = name.toLowerCase(Locale.US);
         if (!lower.startsWith("gtasasf") || !lower.endsWith(".b"))
             return -1;
         String digits = lower.substring(7, lower.length() - 2);
@@ -1503,7 +1719,6 @@ public class GateActivity extends Activity {
         }
     }
 
-    /** The log the native entry point writes: in the game folder, or the default one. */
     private File logFile() {
         File inGame = new File(currentDir(), "port.log");
         File fallback = new File(LauncherSettings.DEFAULT_DIR, "port.log");
@@ -1515,7 +1730,7 @@ public class GateActivity extends Activity {
     private void copyLog() {
         File file = logFile();
         if (!file.isFile() || file.length() == 0) {
-            Toast.makeText(this, "No log yet. Start the game once, then copy it.", Toast.LENGTH_LONG).show();
+            toastLong("No log yet. Start the game once, then copy it.");
             return;
         }
         StringBuilder out = new StringBuilder();
@@ -1525,16 +1740,16 @@ public class GateActivity extends Activity {
             while ((n = reader.read(buffer)) > 0)
                 out.append(buffer, 0, n);
         } catch (IOException e) {
-            Toast.makeText(this, "Could not read " + file + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
+            toastLong("Could not read " + file + ": " + e.getMessage());
             return;
         }
-        // the end is what matters, and the clipboard has a size limit
         if (out.length() > 200000)
             out.delete(0, out.length() - 200000);
-        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(ClipData.newPlainText("GTA SA Port log", out.toString()));
-        Toast.makeText(this, "Log copied (" + out.length() + " chars) from " + file.getAbsolutePath(),
-                Toast.LENGTH_LONG).show();
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(
+                Context.CLIPBOARD_SERVICE);
+        if (clipboard != null)
+            clipboard.setPrimaryClip(ClipData.newPlainText("GTA SA Port log", out.toString()));
+        toastLong("Log copied (" + out.length() + " chars) from " + file.getAbsolutePath());
     }
 
     // ---- storage access --------------------------------------------------
@@ -1549,60 +1764,21 @@ public class GateActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             }
         } else {
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                    REQUEST_STORAGE);
         }
     }
 
-    private void showStorageDialog() {
-        dismissDialog();
-        dialog = new AlertDialog.Builder(this)
-                .setTitle("Storage access")
-                .setMessage("GTA SA Port reads your own game files from:\n\n" + currentDir().getAbsolutePath()
-                        + "\n\nAndroid needs \"All files access\" for that folder.")
-                .setPositiveButton("Grant", (d, w) -> {
-                    dialog = null;
-                    requestStorageAccess();
-                })
-                .setNegativeButton("Not now", (d, w) -> dialog = null)
-                .setCancelable(true)
-                .show();
-    }
-
-    private void showFilesDialog(File dir) {
-        dismissDialog();
-        dialog = new AlertDialog.Builder(this)
-                .setTitle("Game files needed")
-                .setMessage("GTA SA Port does not include the game.\n\n"
-                        + "Copy your own GTA San Andreas PC v1.0 files into any folder you like, "
-                        + "then point the port at it. The default is:\n\n"
-                        + dir.getAbsolutePath()
-                        + "\n\nThe folder must contain models/, data/, audio/, anim/, text/ and movies/ "
-                        + "(at least models/gta3.img and data/gta.dat).\n\n"
-                        + "Use a USB cable from a PC or a file manager to copy them, then tap Recheck. "
-                        + "If you already put them somewhere else, tap Choose folder.")
-                .setPositiveButton("Recheck", (d, w) -> {
-                    dialog = null;
-                    updateStatus();
-                })
-                .setNeutralButton("Choose folder", (d, w) -> {
-                    dialog = null;
-                    showFolderPicker();
-                })
-                .setNegativeButton("Close", (d, w) -> dialog = null)
-                .setCancelable(true)
-                .show();
-    }
-
-    private void dismissDialog() {
-        if (dialog != null) {
-            dialog.dismiss();
-            dialog = null;
-        }
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_STORAGE)
+            updateStatus();
     }
 
     // ---- choosing the game folder ----------------------------------------
 
-    /** Where the picker opens: the current folder, its nearest existing parent, or storage. */
     private File pickerStart() {
         File dir = currentDir();
         while (dir != null && !dir.isDirectory())
@@ -1613,7 +1789,7 @@ public class GateActivity extends Activity {
     }
 
     private void showFolderPicker() {
-        dismissDialog();
+        dismissDialogs();
         new FolderPicker().show(pickerStart());
     }
 
@@ -1642,7 +1818,8 @@ public class GateActivity extends Activity {
         }
         int[] budget = {300};
         for (String parent : new String[]{"", "Download", "Documents"}) {
-            File found = scanForGameFolder(parent.isEmpty() ? ext : new File(ext, parent), 1, budget);
+            File found = scanForGameFolder(parent.isEmpty() ? ext : new File(ext, parent),
+                    1, budget);
             if (found != null)
                 return found;
         }
@@ -1677,115 +1854,104 @@ public class GateActivity extends Activity {
         return null;
     }
 
-    /** Prefills the field when the saved folder is wrong but the files are somewhere obvious. */
+    /** Prefills the current folder when the saved folder is wrong but the files are obvious. */
     private boolean autoDetectGameFolder() {
-        if (dirField == null)
-            return false;
         if (gameFilesPresent(currentDir()))
             return true;
         File found = findGameFolder();
         if (found == null)
             return false;
-        dirField.setText(found.getAbsolutePath());
-        Toast.makeText(this, "Found the game files in " + found.getAbsolutePath(),
-                Toast.LENGTH_LONG).show();
+        gameFolderPath = found.getAbsolutePath();
+        toastLong("Found the game files in " + found.getAbsolutePath());
         return true;
     }
 
     /** A simple in-app folder browser, so nobody has to type a path by hand. */
     private final class FolderPicker {
         private final File[] dir = new File[1];
-        private final List<File> children = new ArrayList<File>();
-        private TextView pathView;
-        private TextView stateView;
-        private ArrayAdapter<String> adapter;
+        private PathBoxView pathView;
+        private ChecklistRow stateView;
+        private LauncherButton upButton;
+        private LinearLayout listView;
+        private LauncherDialog dialog;
 
         void show(File start) {
             dir[0] = start;
 
-            LinearLayout layout = new LinearLayout(GateActivity.this);
-            layout.setOrientation(LinearLayout.VERTICAL);
-            layout.setPadding(dp(20), dp(10), dp(20), dp(0));
+            LinearLayout content = new LinearLayout(GateActivity.this);
+            content.setOrientation(LinearLayout.VERTICAL);
 
-            pathView = text("", 14, 0xFFE8ECEE, true);
-            stateView = text("", 12, 0xFF9AA4AA, false);
-            stateView.setPadding(0, dp(2), 0, dp(8));
+            LinearLayout topRow = new LinearLayout(GateActivity.this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            pathView = new PathBoxView(GateActivity.this);
+            pathView.setClickable(false);
+            pathView.setFocusable(false);
+            LinearLayout.LayoutParams pathLp = new LinearLayout.LayoutParams(
+                    0, Ui.dpi(54f), 1f);
+            pathLp.setMarginEnd(Ui.dpi(8f));
+            topRow.addView(pathView, pathLp);
 
-            LinearLayout nav = new LinearLayout(GateActivity.this);
-            nav.setOrientation(LinearLayout.HORIZONTAL);
-            Button up = new Button(GateActivity.this);
-            up.setText("Up");
-            up.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    File parent = dir[0].getParentFile();
-                    if (parent != null) {
-                        dir[0] = parent;
-                        refresh();
-                    }
-                }
-            });
-            Button newFolder = new Button(GateActivity.this);
-            newFolder.setText("New folder");
-            newFolder.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    newFolderDialog();
-                }
-            });
-            LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            half.setMargins(0, 0, dp(8), 0);
-            nav.addView(up, half);
-            nav.addView(newFolder, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            adapter = new ArrayAdapter<String>(GateActivity.this,
-                    android.R.layout.simple_list_item_1);
-            ListView list = new ListView(GateActivity.this);
-            list.setAdapter(adapter);
-            list.setOnItemClickListener((parent, view, position, id) -> {
-                if (position >= 0 && position < children.size()) {
-                    dir[0] = children.get(position);
+            upButton = new LauncherButton(GateActivity.this);
+            upButton.setStyle(LauncherButton.STYLE_SECONDARY);
+            upButton.setLabel("Up");
+            upButton.setOnClickListener(v -> {
+                File parent = dir[0].getParentFile();
+                if (parent != null) {
+                    dir[0] = parent;
                     refresh();
                 }
             });
+            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dpi(54f));
+            upLp.setMarginEnd(Ui.dpi(8f));
+            topRow.addView(upButton, upLp);
+            LauncherButton newFolder = new LauncherButton(GateActivity.this);
+            newFolder.setStyle(LauncherButton.STYLE_SECONDARY);
+            newFolder.setLabel("New folder");
+            newFolder.setOnClickListener(v -> newFolderDialog());
+            topRow.addView(newFolder, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dpi(54f)));
+            content.addView(topRow, matchWrap());
 
-            layout.addView(pathView, matchWrap());
-            layout.addView(stateView, matchWrap());
-            layout.addView(nav, matchWrap());
-            layout.addView(list, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(250)));
+            stateView = new ChecklistRow(GateActivity.this, "");
+            stateView.setActionable(false);
+            LinearLayout.LayoutParams stateLp = matchWrap();
+            stateLp.topMargin = Ui.dpi(8f);
+            stateLp.bottomMargin = Ui.dpi(8f);
+            content.addView(stateView, stateLp);
 
-            dialog = new AlertDialog.Builder(GateActivity.this)
+            listView = new LinearLayout(GateActivity.this);
+            listView.setOrientation(LinearLayout.VERTICAL);
+            content.addView(listView, matchWrap());
+
+            dialog = new LauncherDialog(GateActivity.this)
                     .setTitle("Choose the game folder")
-                    .setView(layout)
-                    .setPositiveButton("Use this folder", (d, w) -> {
-                        dialog = null;
-                        dirField.setText(dir[0].getAbsolutePath());
+                    .setContentView(content)
+                    .addAction("Cancel", LauncherButton.STYLE_GHOST, null)
+                    .addAction("Use this folder", LauncherButton.STYLE_PRIMARY, () -> {
+                        gameFolderPath = dir[0].getAbsolutePath();
                         updateStatus();
-                    })
-                    .setNegativeButton("Cancel", (d, w) -> dialog = null)
-                    .setCancelable(true)
-                    .create();
-            dialog.show();
+                    });
             refresh();
+            showDialog(dialog);
         }
 
         void refresh() {
-            pathView.setText(dir[0].getAbsolutePath());
+            pathView.setPath(dir[0].getAbsolutePath());
+            pathView.setContentDescription("Current folder: " + dir[0].getAbsolutePath());
             boolean valid = gameFilesPresent(dir[0]);
-            stateView.setText(valid
-                    ? "Game files found here \u2713"
-                    : "No models/gta3.img and data/gta.dat here yet");
-            stateView.setTextColor(valid ? 0xFF9BE59B : 0xFF9AA4AA);
+            stateView.setState(valid ? ChecklistRow.STATE_SUCCESS : ChecklistRow.STATE_WARNING,
+                    valid ? "Game files found here"
+                            : "No models/gta3.img and data/gta.dat here yet");
+            upButton.setEnabled(dir[0].getParentFile() != null);
+            listView.removeAllViews();
+            if (dialog != null)
+                dialog.scrollToTop();
 
-            children.clear();
-            adapter.clear();
             File[] entries = dir[0].listFiles();
             if (entries == null) {
-                adapter.add("Cannot read this folder \u2014 grant storage access first");
-                adapter.notifyDataSetChanged();
+                addMessage("Cannot read this folder \u2014 grant storage access first");
                 return;
             }
             List<File> dirs = new ArrayList<File>();
@@ -1793,53 +1959,73 @@ public class GateActivity extends Activity {
                 if (entry.isDirectory() && !entry.getName().startsWith("."))
                     dirs.add(entry);
             }
-            Collections.sort(dirs, new Comparator<File>() {
-                @Override
-                public int compare(File a, File b) {
-                    return a.getName().compareToIgnoreCase(b.getName());
-                }
-            });
+            Collections.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
             if (dirs.size() > 300)
-                dirs = dirs.subList(0, 300);
-            children.addAll(dirs);
-            for (File d : children) {
-                adapter.add(d.getName()
-                        + (gameFilesPresent(d) ? "    \u2713 game files" : ""));
+                dirs = new ArrayList<File>(dirs.subList(0, 300));
+            if (dirs.isEmpty()) {
+                addMessage("No subfolders here");
+                return;
             }
-            adapter.notifyDataSetChanged();
+            for (final File entry : dirs) {
+                OptionRow row = new OptionRow(GateActivity.this, entry.getName());
+                if (gameFilesPresent(entry)) {
+                    row.setCaption("GAME FILES");
+                    row.setTrailingCheck(Ui.STATUS_SUCCESS);
+                }
+                row.setOnClickListener(v -> {
+                    dir[0] = entry;
+                    refresh();
+                });
+                listView.addView(row, matchWrap());
+            }
+        }
+
+        private void addMessage(String message) {
+            OptionRow row = new OptionRow(GateActivity.this, message);
+            row.setActionable(false);
+            row.setShowDivider(false);
+            listView.addView(row, matchWrap());
         }
 
         void newFolderDialog() {
-            final EditText input = new EditText(GateActivity.this);
-            input.setSingleLine(true);
+            final File parent = dir[0];
+            final LauncherEditText input = new LauncherEditText(GateActivity.this);
             input.setHint("Folder name, e.g. GTA-SA");
-            new AlertDialog.Builder(GateActivity.this)
-                    .setTitle("New folder in " + dir[0].getName())
-                    .setView(input)
-                    .setPositiveButton("Create", (d, w) -> {
+            LauncherDialog create = new LauncherDialog(GateActivity.this)
+                    .setTitle("New folder")
+                    .setMessage("Create a folder in\n" + parent.getAbsolutePath())
+                    .setContentView(input)
+                    .addAction("Cancel", LauncherButton.STYLE_GHOST, null)
+                    .addAction("Create", LauncherButton.STYLE_PRIMARY, () -> {
                         String name = input.getText().toString().trim();
-                        if (name.isEmpty())
+                        if (name.isEmpty()) {
+                            showCreateError("Enter a folder name.");
                             return;
-                        File created = new File(dir[0], name);
+                        }
+                        if (name.contains("/") || name.contains("\\") || name.equals(".")
+                                || name.equals("..")) {
+                            showCreateError("Use a plain folder name without slashes.");
+                            return;
+                        }
+                        File created = new File(parent, name);
                         if (created.isDirectory() || created.mkdir()) {
                             dir[0] = created;
                             refresh();
                         } else {
-                            Toast.makeText(GateActivity.this,
-                                    "Could not create the folder here. Grant storage access "
-                                            + "or pick another place.",
-                                    Toast.LENGTH_LONG).show();
+                            showCreateError("Could not create the folder here. Grant storage "
+                                    + "access or pick another place.");
                         }
                     })
-                    .setNegativeButton("Cancel", null)
-                    .show();
+                    .setInitialFocus(input, true);
+            showDialog(create);
         }
-    }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQUEST_STORAGE)
-            updateStatus();
+        private void showCreateError(String message) {
+            LauncherDialog error = new LauncherDialog(GateActivity.this)
+                    .setTitle("Could not create folder")
+                    .setMessage(message)
+                    .addAction("OK", LauncherButton.STYLE_PRIMARY, null);
+            showDialog(error);
+        }
     }
 }

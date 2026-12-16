@@ -268,9 +268,9 @@ public final class Icons {
         set(Icon.ARROWS_V, p);
 
         p = path();
-        p.moveTo(7f, 5.2f);
-        p.lineTo(19.4f, 12f);
-        p.lineTo(7f, 18.8f);
+        p.moveTo(5f, 3.2f);
+        p.lineTo(21.2f, 12f);
+        p.lineTo(5f, 20.8f);
         p.close();
         set(Icon.PLAY, p);
         FILLED[Icon.PLAY.ordinal()] = true;

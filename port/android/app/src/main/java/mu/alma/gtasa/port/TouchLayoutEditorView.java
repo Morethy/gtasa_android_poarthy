@@ -4,9 +4,10 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+
+import mu.alma.gtasa.port.ui.Ui;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,8 @@ final class TouchLayoutEditorView extends View {
     private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint labelBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint selectFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF itemRect = new RectF();
     private final RectF selectedRect = new RectF();
     private final RectF labelRect = new RectF();
@@ -55,16 +58,22 @@ final class TouchLayoutEditorView extends View {
     TouchLayoutEditorView(Context context, TouchLayout layout) {
         super(context);
         this.layout = layout;
+        Ui.init(context);
         setClickable(true);
         setFocusable(true);
         selectPaint.setStyle(Paint.Style.STROKE);
-        selectPaint.setStrokeWidth(dp(1.5f));
-        selectPaint.setColor(0xFFFFC24B);
-        labelPaint.setTextSize(dp(11));
-        labelPaint.setColor(0xFFFFD27A);
-        labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        labelBackground.setColor(0xE6141719);
+        selectPaint.setStrokeWidth(Ui.dp(2f));
+        selectPaint.setColor(Ui.ACCENT);
+        selectFill.setStyle(Paint.Style.FILL);
+        selectFill.setColor(0x1AF29152);
+        labelPaint.setTextSize(Ui.sp(11f));
+        labelPaint.setColor(Ui.TEXT_PRIMARY);
+        labelPaint.setTypeface(Ui.MONO_MEDIUM);
+        labelBackground.setColor(0xF2161210);
         labelBackground.setStyle(Paint.Style.FILL);
+        labelBorder.setStyle(Paint.Style.STROKE);
+        labelBorder.setStrokeWidth(Ui.dp(1f));
+        labelBorder.setColor(Ui.BORDER_SUBTLE);
     }
 
     void setListener(Listener listener) {
@@ -181,7 +190,7 @@ final class TouchLayoutEditorView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        canvas.drawColor(0xFF0C0D0E);
+        canvas.drawColor(0xE6080605);
         drawGrid(canvas);
 
         for (TouchLayout.Item item : layout.items()) {
@@ -201,28 +210,29 @@ final class TouchLayoutEditorView extends View {
         gridPaint.setStrokeWidth(1f);
         for (float x = 0f; x <= getWidth(); x += gridStep) {
             int index = Math.round(x / gridStep);
-            gridPaint.setColor(index % 4 == 0 ? 0x18FFFFFF : 0x0CFFFFFF);
+            gridPaint.setColor(index % 4 == 0 ? 0x1AFFF0E1 : 0x0BFFF0E1);
             canvas.drawLine(x, 0f, x, getHeight(), gridPaint);
         }
         for (float y = 0f; y <= getHeight(); y += gridStep) {
             int index = Math.round(y / gridStep);
-            gridPaint.setColor(index % 4 == 0 ? 0x18FFFFFF : 0x0CFFFFFF);
+            gridPaint.setColor(index % 4 == 0 ? 0x1AFFF0E1 : 0x0BFFF0E1);
             canvas.drawLine(0f, y, getWidth(), y, gridPaint);
         }
     }
 
     private void drawSelection(Canvas canvas, TouchLayout.Item item, RectF rect) {
+        canvas.drawRect(rect, selectFill);
         canvas.drawRect(rect, selectPaint);
 
-        float size = dp(5);
+        float size = Ui.dp(6f);
         for (float[] point : handlePoints(rect)) {
             handlePaint.setStyle(Paint.Style.FILL);
-            handlePaint.setColor(0xFFFFC24B);
+            handlePaint.setColor(Ui.ACCENT);
             canvas.drawRect(point[0] - size, point[1] - size, point[0] + size, point[1] + size,
                     handlePaint);
             handlePaint.setStyle(Paint.Style.STROKE);
-            handlePaint.setStrokeWidth(dp(1));
-            handlePaint.setColor(0xFF1A1D1F);
+            handlePaint.setStrokeWidth(Ui.dp(1f));
+            handlePaint.setColor(Ui.TEXT_ON_LIGHT);
             canvas.drawRect(point[0] - size, point[1] - size, point[0] + size, point[1] + size,
                     handlePaint);
         }
@@ -242,7 +252,9 @@ final class TouchLayoutEditorView extends View {
                 rect.centerX() - textWidth * 0.5f - padding));
         labelRect.set(labelLeft, labelTop, labelLeft + textWidth + padding * 2,
                 labelTop + textHeight + padding * 2);
-        canvas.drawRoundRect(labelRect, dp(3), dp(3), labelBackground);
+        float labelRadius = Ui.dp(6f);
+        canvas.drawRoundRect(labelRect, labelRadius, labelRadius, labelBackground);
+        canvas.drawRoundRect(labelRect, labelRadius, labelRadius, labelBorder);
         Paint.FontMetrics metrics = labelPaint.getFontMetrics();
         canvas.drawText(label, labelRect.left + padding,
                 labelRect.centerY() - (metrics.ascent + metrics.descent) * 0.5f, labelPaint);

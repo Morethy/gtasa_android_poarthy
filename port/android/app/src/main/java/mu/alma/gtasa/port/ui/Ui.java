@@ -2,6 +2,7 @@ package mu.alma.gtasa.port.ui;
 
 import android.content.Context;
 import android.content.res.AssetManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -15,6 +16,7 @@ public final class Ui {
     public static final int TAB_INACTIVE = 0xE01C1917;
     public static final int TAB_ACTIVE = 0xFFFAF6F0;
     public static final int TAB_PRESSED = 0xEB302A26;
+    public static final int TAB_HOVER = 0xF226211D;
     public static final int BADGE_SURFACE = 0xC7181513;
     public static final int INPUT_SURFACE = 0xA60E0B09;
     public static final int DIALOG_SURFACE = 0xFF161210;
@@ -38,14 +40,21 @@ public final class Ui {
     public static final int DIVIDER = 0x1AFFFFFF;
     public static final int STATE_HOVER = 0x0FFFF0E1;
     public static final int STATE_PRESSED = 0x1CFFF0E1;
+    public static final int STATE_FOCUS_WASH = 0x14FFF0E1;
     public static final int DISABLED_SURFACE = 0xFF2B2521;
     public static final int DISABLED_BORDER = 0xFF3E3630;
     public static final int DISABLED_TEXT = 0xFF7A7068;
     public static final int SWITCH_OFF = 0xFF2E2925;
+    public static final int SWITCH_OFF_BORDER = 0x29FFFFFF;
     public static final int SWITCH_THUMB_OFF = 0xFFA39A92;
+    public static final int SLIDER_TRACK = 0x24FFFFFF;
+    public static final int SLIDER_THUMB = 0xFFFAF6F0;
     public static final int STATUS_SUCCESS = 0xFF69C982;
     public static final int STATUS_WARNING = 0xFFF2B84B;
     public static final int STATUS_ERROR = 0xFFE8645A;
+    public static final int DESTRUCTIVE_TEXT = 0xFFE8645A;
+    public static final int DESTRUCTIVE_SURFACE = 0x1AE8645A;
+    public static final int DESTRUCTIVE_BORDER = 0x59E8645A;
 
     public static Typeface SANS_REGULAR;
     public static Typeface SANS_MEDIUM;
@@ -63,20 +72,33 @@ public final class Ui {
     }
 
     public static void init(Context context) {
-        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        if (context == null)
+            return;
+        Context app = context.getApplicationContext();
+        if (app == null)
+            app = context;
+        DisplayMetrics metrics = app.getResources().getDisplayMetrics();
         density = metrics.density;
         scaledDensity = metrics.scaledDensity;
         compact = Math.round(metrics.heightPixels / metrics.density) < 420;
         if (SANS_REGULAR != null)
             return;
-        AssetManager assets = context.getAssets();
-        SANS_REGULAR = Typeface.createFromAsset(assets, "fonts/inter_regular.ttf");
-        SANS_MEDIUM = Typeface.createFromAsset(assets, "fonts/inter_medium.ttf");
-        SANS_SEMIBOLD = Typeface.createFromAsset(assets, "fonts/inter_semibold.ttf");
-        SANS_BOLD = Typeface.createFromAsset(assets, "fonts/inter_bold.ttf");
-        SANS_EXTRABOLD = Typeface.createFromAsset(assets, "fonts/inter_extrabold.ttf");
-        MONO_REGULAR = Typeface.createFromAsset(assets, "fonts/jetbrains_mono_regular.ttf");
-        MONO_MEDIUM = Typeface.createFromAsset(assets, "fonts/jetbrains_mono_medium.ttf");
+        AssetManager assets = app.getAssets();
+        SANS_REGULAR = load(assets, "fonts/inter_regular.ttf");
+        SANS_MEDIUM = load(assets, "fonts/inter_medium.ttf");
+        SANS_SEMIBOLD = load(assets, "fonts/inter_semibold.ttf");
+        SANS_BOLD = load(assets, "fonts/inter_bold.ttf");
+        SANS_EXTRABOLD = load(assets, "fonts/inter_extrabold.ttf");
+        MONO_REGULAR = load(assets, "fonts/jetbrains_mono_regular.ttf");
+        MONO_MEDIUM = load(assets, "fonts/jetbrains_mono_medium.ttf");
+    }
+
+    private static Typeface load(AssetManager assets, String path) {
+        try {
+            return Typeface.createFromAsset(assets, path);
+        } catch (RuntimeException e) {
+            return Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
+        }
     }
 
     public static float dp(float value) {
@@ -91,9 +113,25 @@ public final class Ui {
         return value * scaledDensity;
     }
 
+    public static float rowHeightDp() {
+        return compact ? 62f : 72f;
+    }
+
+    public static float rowHeight() {
+        return dp(rowHeightDp());
+    }
+
+    public static float tabHeight() {
+        return dp(48f);
+    }
+
+    public static float playHeight() {
+        return dp(compact ? 62f : 76f);
+    }
+
     public static Paint textPaint(float sizeSp, int color, Typeface typeface) {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        paint.setTypeface(typeface);
+        paint.setTypeface(typeface != null ? typeface : SANS_REGULAR);
         paint.setTextSize(sp(sizeSp));
         paint.setColor(color);
         return paint;
@@ -146,5 +184,61 @@ public final class Ui {
         if (paint.measureText(text) <= maxWidth)
             return text;
         return TextUtils.ellipsize(text, new android.text.TextPaint(paint), maxWidth, where).toString();
+    }
+
+    /** Width of text including manual composition-based letter spacing (em units). */
+    public static float measureSpaced(Paint paint, String text, float spacingEm) {
+        if (text == null || text.isEmpty())
+            return 0f;
+        if (spacingEm == 0f)
+            return paint.measureText(text);
+        float spacing = spacingEm * paint.getTextSize();
+        float total = 0f;
+        for (int i = 0; i < text.length(); i++) {
+            total += paint.measureText(text, i, i + 1);
+            if (i < text.length() - 1)
+                total += spacing;
+        }
+        return total;
+    }
+
+    public static void drawSpaced(Canvas canvas, String text, float x, float baseline, Paint paint,
+                                  float spacingEm) {
+        if (text == null || text.isEmpty())
+            return;
+        if (spacingEm == 0f) {
+            canvas.drawText(text, x, baseline, paint);
+            return;
+        }
+        float spacing = spacingEm * paint.getTextSize();
+        float cursor = x;
+        for (int i = 0; i < text.length(); i++) {
+            float width = paint.measureText(text, i, i + 1);
+            if (width > 0f)
+                canvas.drawText(text, i, i + 1, cursor, baseline, paint);
+            cursor += width + spacing;
+        }
+    }
+
+    public static float baselineForCenter(float centerY, Paint paint) {
+        Paint.FontMetrics metrics = paint.getFontMetrics();
+        return centerY - (metrics.ascent + metrics.descent) * 0.5f;
+    }
+
+    public static void drawCentered(Canvas canvas, String text, float cx, float cy, Paint paint,
+                                    float spacingEm) {
+        float width = measureSpaced(paint, text, spacingEm);
+        drawSpaced(canvas, text, cx - width * 0.5f, baselineForCenter(cy, paint), paint, spacingEm);
+    }
+
+    public static void drawRight(Canvas canvas, String text, float right, float cy, Paint paint,
+                                 float spacingEm) {
+        float width = measureSpaced(paint, text, spacingEm);
+        drawSpaced(canvas, text, right - width, baselineForCenter(cy, paint), paint, spacingEm);
+    }
+
+    public static void drawLeft(Canvas canvas, String text, float left, float cy, Paint paint,
+                                float spacingEm) {
+        drawSpaced(canvas, text, left, baselineForCenter(cy, paint), paint, spacingEm);
     }
 }
