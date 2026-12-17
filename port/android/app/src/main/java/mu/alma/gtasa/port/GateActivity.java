@@ -198,6 +198,7 @@ public class GateActivity extends Activity {
         rootFrame.requestApplyInsets();
         updateStatus();
         CrashLog.i("GateActivity", "onCreate complete");
+        PerfHarness.onGateReady(this);
     }
 
     @Override
@@ -413,8 +414,11 @@ public class GateActivity extends Activity {
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
             Ui.hideSystemBars(getWindow());
+            PerfHarness.onDialogDismissed(dialog);
         });
+        PerfHarness.event("dialog.show.call");
         dialog.show();
+        PerfHarness.onDialogShown(this, dialog);
     }
 
     private void dismissDialogs() {
@@ -508,17 +512,21 @@ public class GateActivity extends Activity {
     private void switchTab(int index) {
         if (index == currentTab)
             return;
+        PerfHarness.event("switchTab", index);
         installTab(index, true);
     }
 
     private void installTab(int tab, boolean animate) {
+        PerfHarness.event("installTab.start", tab);
         CrashLog.i("GateActivity", "installTab start " + tab);
         currentTab = tab;
         clearTabFields();
         refreshStateFields();
         View newLeft = buildLeftContent(tab);
+        PerfHarness.event("installTab.leftBuilt", tab);
         CrashLog.i("GateActivity", "left content built " + tab);
         View newRight = buildRightContent(tab);
+        PerfHarness.event("installTab.rightBuilt", tab);
         CrashLog.i("GateActivity", "right content built " + tab);
         if (animate) {
             replaceContent(leftHost, leftContent, newLeft);
@@ -536,6 +544,7 @@ public class GateActivity extends Activity {
         if (tabBar != null)
             tabBar.selectTab(tab, false);
         CrashLog.i("GateActivity", "installTab complete " + tab);
+        PerfHarness.event("installTab.end", tab);
     }
 
     private void clearTabFields() {
@@ -545,6 +554,26 @@ public class GateActivity extends Activity {
         checkStorage = null;
         checkUnmodded = null;
         resolutionRow = null;
+    }
+
+    int perfCurrentTab() {
+        return currentTab;
+    }
+
+    FrameLayout perfLeftHost() {
+        return leftHost;
+    }
+
+    FrameLayout perfRightHost() {
+        return rightHost;
+    }
+
+    ValueRow perfResolutionRow() {
+        return resolutionRow;
+    }
+
+    TabBar perfTabBar() {
+        return tabBar;
     }
 
     private FrameLayout.LayoutParams fill() {
@@ -1062,6 +1091,7 @@ public class GateActivity extends Activity {
     }
 
     private void showResolutionDialog() {
+        PerfHarness.event("resolutionDialog.create.start");
         final LauncherDialog dialog = new LauncherDialog(this).setTitle("Resolution");
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -1080,6 +1110,7 @@ public class GateActivity extends Activity {
         }
         dialog.setContentView(list);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
+        PerfHarness.event("resolutionDialog.create.end");
         showDialog(dialog);
     }
 

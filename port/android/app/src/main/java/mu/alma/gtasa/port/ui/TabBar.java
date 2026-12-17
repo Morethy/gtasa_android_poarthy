@@ -43,6 +43,10 @@ public final class TabBar extends ViewGroup {
         this.listener = listener;
     }
 
+    public int perfSelectedIndex() {
+        return selectedIndex;
+    }
+
     public void selectTab(int index, boolean notify) {
         if (index < 0 || index >= getChildCount())
             return;

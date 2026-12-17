@@ -195,6 +195,19 @@ public abstract class PressView extends View {
         info.setClassName(android.widget.Button.class.getName());
     }
 
+    public int perfStateMask() {
+        int mask = 0;
+        if (isPressed())
+            mask |= 1;
+        if (isFocused())
+            mask |= 2;
+        if (hovered)
+            mask |= 4;
+        if (rippleProgress >= 0f)
+            mask |= 8;
+        return mask;
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
