@@ -99,6 +99,10 @@ public final class LauncherDialog {
         return dialog;
     }
 
+    public String perfTitle() {
+        return title;
+    }
+
     public void show() {
         if (isShowing())
             return;

@@ -580,6 +580,57 @@ public class GateActivity extends Activity {
         return tabBar;
     }
 
+    int perfResolutionIndex() {
+        return resolutionIndex;
+    }
+
+    int perfResolutionCount() {
+        return resolutionLabels.size();
+    }
+
+    void perfRestoreResolutionIndex(int index) {
+        resolutionIndex = clampResolutionIndex(index);
+        if (resolutionRow != null)
+            resolutionRow.setValue(resolutionSizeText());
+    }
+
+    boolean perfFilesReady() {
+        return filesReady;
+    }
+
+    boolean perfAccessGranted() {
+        return accessGranted;
+    }
+
+    String perfGameFolderPath() {
+        return gameFolderPath;
+    }
+
+    void perfRestoreGameFolderPath(String path) {
+        gameFolderPath = path == null ? LauncherSettings.DEFAULT_DIR : path;
+        updateStatus();
+    }
+
+    String perfSaveFolderPath() {
+        return saveFolder().getAbsolutePath();
+    }
+
+    String perfMusicFolderPath() {
+        return musicFolder().getAbsolutePath();
+    }
+
+    File perfLogFile() {
+        return logFile();
+    }
+
+    TouchLayoutEditorView perfLayoutEditor() {
+        return layoutEditor;
+    }
+
+    void perfDiscardLayoutEditor() {
+        closeLayoutEditor();
+    }
+
     private FrameLayout.LayoutParams fill() {
         return new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);

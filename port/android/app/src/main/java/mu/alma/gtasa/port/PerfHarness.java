@@ -1,6 +1,9 @@
 package mu.alma.gtasa.port;
 
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
@@ -25,18 +28,28 @@ import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import mu.alma.gtasa.port.ui.ActionRow;
+import mu.alma.gtasa.port.ui.ChecklistRow;
 import mu.alma.gtasa.port.ui.LauncherButton;
 import mu.alma.gtasa.port.ui.LauncherDialog;
+import mu.alma.gtasa.port.ui.LauncherToast;
 import mu.alma.gtasa.port.ui.OptionRow;
+import mu.alma.gtasa.port.ui.PathBoxView;
+import mu.alma.gtasa.port.ui.SegmentedSelector;
+import mu.alma.gtasa.port.ui.SliderView;
 import mu.alma.gtasa.port.ui.TabBar;
+import mu.alma.gtasa.port.ui.ToggleRow;
+import mu.alma.gtasa.port.ui.Ui;
 import mu.alma.gtasa.port.ui.ValueRow;
 
 public final class PerfHarness {
@@ -119,6 +132,8 @@ public final class PerfHarness {
     private static final List<ScenarioRec> SCENARIOS = new ArrayList<ScenarioRec>();
     private static final List<UiRec> UI_RECS = new ArrayList<UiRec>();
     private static final List<DialogRec> DIALOG_RECS = new ArrayList<DialogRec>();
+    private static final List<String> AUDIT_RESULTS = new ArrayList<String>();
+    private static final List<String> AUDIT_SKIPS = new ArrayList<String>();
 
     private static final class EventRec {
         long ns;
@@ -514,26 +529,33 @@ public final class PerfHarness {
         View decor = w != null ? w.getDecorView() : null;
         if (decor == null)
             return;
-        List<OptionRow> rows = new ArrayList<OptionRow>();
-        collect(decor, OptionRow.class, rows);
-        if (rows.size() < 3) {
-            note("dialog.nonresolution rows=" + rows.size());
-            return;
-        }
+        String dialogTitle = wrapper.perfTitle();
         activeDialog = wrapper;
         activeDialogImpl = d;
         dialogWindow = w;
         dialogDecor = decor;
-        dialogRows = rows;
-        dialogScroll = findAncestorScroll(rows.get(0));
-        dialogPanel = dialogScroll != null && dialogScroll.getParent() instanceof ViewGroup
-                ? (ViewGroup) dialogScroll.getParent() : null;
-        CrashLog.i("PerfHarness", "dialog shown rows=" + rows.size()
+        dialogRows = null;
+        dialogScroll = null;
+        dialogPanel = null;
+        dialogGeometrySampling = "Resolution".equals(dialogTitle);
+        if (dialogGeometrySampling) {
+            List<OptionRow> rows = new ArrayList<OptionRow>();
+            collect(decor, OptionRow.class, rows);
+            if (rows.isEmpty()) {
+                note("dialog.resolution rows=0");
+            } else {
+                dialogRows = rows;
+                dialogScroll = findAncestorScroll(rows.get(0));
+                dialogPanel = dialogScroll != null && dialogScroll.getParent() instanceof ViewGroup
+                        ? (ViewGroup) dialogScroll.getParent() : null;
+            }
+        }
+        CrashLog.i("PerfHarness", "dialog shown title=" + dialogTitle
+                + " rows=" + (dialogRows != null ? dialogRows.size() : 0)
                 + " scroll=" + (dialogScroll != null)
                 + " panel=" + (dialogPanel != null));
         dialogFrameCount = 0;
         dialogFirstFrameNs = 0L;
-        dialogGeometrySampling = true;
         dialogFrameListener = makeFrameListener("dialog");
         try {
             w.addOnFrameMetricsAvailableListener(dialogFrameListener, metricsHandler);
@@ -600,6 +622,7 @@ public final class PerfHarness {
         dialogRows = null;
         dialogFrameListener = null;
         dialogPreDrawListener = null;
+        dialogGeometrySampling = false;
         if (testPhase == 1 && currentScenarioName != null
                 && currentScenarioName.startsWith("dialog_close_")) {
             final int cycle = closeCycle;
@@ -727,11 +750,12 @@ public final class PerfHarness {
         };
     }
 
-    private static void syntheticTap(final View root, final View target, final Runnable afterUp) {
+    private static boolean syntheticTap(final View root, final View target,
+                                        final Runnable afterUp) {
         if (target == null) {
             if (afterUp != null)
                 afterUp.run();
-            return;
+            return false;
         }
         final float x = target.getWidth() * 0.5f;
         final float y = target.getHeight() * 0.5f;
@@ -753,6 +777,7 @@ public final class PerfHarness {
             if (afterUp != null)
                 afterUp.run();
         }, TAP_HOLD_MS);
+        return downHandled;
     }
 
     private static boolean dispatchMotion(View root, int action, long downMs, long eventMs,
@@ -1061,7 +1086,7 @@ public final class PerfHarness {
         CrashLog.i("PerfHarness", "phase2 begin");
         testPhase = 2;
         if (Build.VERSION.SDK_INT < 26) {
-            finishTest();
+            ButtonAudit.begin();
             return;
         }
         shotsThread = new HandlerThread("PerfShots");
@@ -1275,7 +1300,7 @@ public final class PerfHarness {
         if (!active || testPhase != 2)
             return;
         requestScreenshot(activityWindow, "after_close_row_late");
-        mainHandler.postDelayed(PerfHarness::finishTest, 500L);
+        mainHandler.postDelayed(ButtonAudit::begin, 500L);
     }
 
     private static void abort(String reason) {
@@ -1294,7 +1319,7 @@ public final class PerfHarness {
         if (!active)
             return;
         CrashLog.i("PerfHarness", "finish test");
-        testPhase = 3;
+        testPhase = 4;
         uiSampling = false;
         active = false;
         if (activityWindow != null && gateFrameListener != null) {
@@ -1421,6 +1446,15 @@ public final class PerfHarness {
         }
         for (String n : notesCopy)
             sb.append("NOTE ").append(n).append('\n');
+        sb.append("\n# AUDIT\n");
+        synchronized (AUDIT_RESULTS) {
+            for (String line : AUDIT_RESULTS)
+                sb.append(line).append('\n');
+        }
+        synchronized (AUDIT_SKIPS) {
+            for (String line : AUDIT_SKIPS)
+                sb.append("SKIP ").append(line).append('\n');
+        }
         sb.append("\n# UI\n");
         synchronized (UI_RECS) {
             for (UiRec r : UI_RECS) {
@@ -1493,4 +1527,1510 @@ public final class PerfHarness {
             }
         }
     }
+
+    private interface AuditCondition {
+        boolean ok();
+    }
+
+    private interface AuditFinder {
+        View find();
+    }
+
+    private interface AuditText {
+        String get();
+    }
+
+    private interface AuditBody {
+        void run(AuditFlow flow);
+    }
+
+    private interface OptionCallback {
+        void run(int index, String label);
+    }
+
+    private static final class AuditTask {
+        final String name;
+        final AuditBody body;
+
+        AuditTask(String name, AuditBody body) {
+            this.name = name;
+            this.body = body;
+        }
+    }
+
+    private static final class AuditFlow {
+        final String name;
+        final long startNs = System.nanoTime();
+        final List<Runnable> cleanups = new ArrayList<Runnable>();
+        boolean finished;
+
+        final Runnable timeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!finished && active && testPhase == 3)
+                    fail("watchdog timeout " + ButtonAudit.TASK_TIMEOUT_MS + "ms");
+            }
+        };
+
+        AuditFlow(String name) {
+            this.name = name;
+        }
+
+        void addCleanup(Runnable cleanup) {
+            if (cleanup != null)
+                cleanups.add(cleanup);
+        }
+
+        void later(long delayMs, final Runnable action) {
+            if (finished)
+                return;
+            mainHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (finished || !active || testPhase != 3)
+                        return;
+                    try {
+                        action.run();
+                    } catch (Throwable t) {
+                        fail("exception=" + t);
+                    }
+                }
+            }, delayMs);
+        }
+
+        void waitFor(final String failDetail, final long timeoutMs,
+                     final AuditCondition condition, final Runnable onReady) {
+            final long deadline = SystemClock.uptimeMillis() + timeoutMs;
+            poll(failDetail, condition, onReady, deadline);
+        }
+
+        private void poll(final String failDetail, final AuditCondition condition,
+                          final Runnable onReady, final long deadline) {
+            if (finished || !active || testPhase != 3)
+                return;
+            boolean ready;
+            try {
+                ready = condition.ok();
+            } catch (Throwable t) {
+                fail(failDetail + " exception=" + t);
+                return;
+            }
+            if (ready) {
+                if (onReady != null) {
+                    try {
+                        onReady.run();
+                    } catch (Throwable t) {
+                        fail("callback exception=" + t);
+                    }
+                }
+                return;
+            }
+            if (SystemClock.uptimeMillis() >= deadline) {
+                fail(failDetail);
+                return;
+            }
+            mainHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    poll(failDetail, condition, onReady, deadline);
+                }
+            }, ButtonAudit.POLL_MS);
+        }
+
+        void pass(String detail) {
+            finish(true, detail);
+        }
+
+        void fail(String detail) {
+            finish(false, detail);
+        }
+
+        private void finish(boolean ok, String detail) {
+            if (finished || !active || testPhase != 3)
+                return;
+            finished = true;
+            if (!ok) {
+                try {
+                    ButtonAudit.auditCleanup();
+                } catch (Throwable ignored) {
+                }
+            }
+            for (int i = 0; i < cleanups.size(); i++) {
+                try {
+                    cleanups.get(i).run();
+                } catch (Throwable ignored) {
+                }
+            }
+            cleanups.clear();
+            try {
+                ButtonAudit.auditCleanup();
+            } catch (Throwable ignored) {
+            }
+            long elapsedMs = (System.nanoTime() - startNs) / 1000000L;
+            String safeDetail = detail == null ? "" : detail;
+            String line = (ok ? "PASS " : "FAIL ") + name
+                    + (safeDetail.isEmpty() ? "" : " " + safeDetail)
+                    + " elapsedMs=" + elapsedMs;
+            synchronized (AUDIT_RESULTS) {
+                AUDIT_RESULTS.add(line);
+            }
+            event("audit.result", line);
+            CrashLog.i("PerfHarness", "audit " + line);
+            if (!ok)
+                note("AUDIT FAIL " + name + " " + safeDetail);
+            uiSampling = false;
+            endScenario();
+            mainHandler.postDelayed(ButtonAudit::runNext, ButtonAudit.TASK_GAP_MS);
+        }
+    }
+
+    private static final class ButtonAudit {
+        private static final long TASK_TIMEOUT_MS = 9000L;
+        private static final long TASK_GAP_MS = 120L;
+        private static final long POLL_MS = 20L;
+        private static final List<AuditTask> TASKS = new ArrayList<AuditTask>();
+        private static int taskIndex;
+        private static int cleanupRetries;
+        private static boolean running;
+
+        private static final class ClipSnapshot {
+            boolean captured;
+            boolean hadClip;
+            ClipData clip;
+        }
+
+        private ButtonAudit() {
+        }
+
+        static void begin() {
+            if (!active || running || testPhase == 3 || testPhase == 4)
+                return;
+            running = true;
+            taskIndex = 0;
+            cleanupRetries = 0;
+            TASKS.clear();
+            synchronized (AUDIT_RESULTS) {
+                AUDIT_RESULTS.clear();
+            }
+            synchronized (AUDIT_SKIPS) {
+                AUDIT_SKIPS.clear();
+            }
+            auditCleanup();
+            buildTasks();
+            testPhase = 3;
+            uiSampling = false;
+            event("audit.begin", "tasks=" + TASKS.size());
+            CrashLog.i("PerfHarness", "audit begin tasks=" + TASKS.size());
+            mainHandler.postDelayed(ButtonAudit::runNext, 120L);
+        }
+
+        private static void runNext() {
+            if (!active || testPhase != 3 || !running)
+                return;
+            if (activeDialog != null || (activity != null && activity.perfLayoutEditor() != null)) {
+                auditCleanup();
+                if (++cleanupRetries > 15) {
+                    String before = taskIndex < TASKS.size()
+                            ? TASKS.get(taskIndex).name : "end";
+                    String detail = "audit_cleanup stuck before=" + before
+                            + " dialog=" + (activeDialog != null)
+                            + " editor=" + (activity != null
+                            && activity.perfLayoutEditor() != null);
+                    synchronized (AUDIT_RESULTS) {
+                        AUDIT_RESULTS.add("FAIL " + detail);
+                    }
+                    note("AUDIT FAIL " + detail);
+                    event("audit.result", "FAIL " + detail);
+                    cleanupRetries = 0;
+                    running = false;
+                    mainHandler.postDelayed(PerfHarness::finishTest, 150L);
+                    return;
+                }
+                mainHandler.postDelayed(ButtonAudit::runNext, 80L);
+                return;
+            }
+            cleanupRetries = 0;
+            if (taskIndex >= TASKS.size()) {
+                finishAudit();
+                return;
+            }
+            AuditTask task = TASKS.get(taskIndex++);
+            AuditFlow flow = new AuditFlow(task.name);
+            beginScenario("audit_" + task.name);
+            uiSampling = true;
+            event("audit.task.start", task.name + " index=" + taskIndex + "/" + TASKS.size());
+            CrashLog.i("PerfHarness", "audit task " + task.name + " " + taskIndex
+                    + "/" + TASKS.size());
+            mainHandler.postDelayed(flow.timeoutRunnable, TASK_TIMEOUT_MS);
+            try {
+                task.body.run(flow);
+            } catch (Throwable t) {
+                flow.fail("exception=" + t);
+            }
+        }
+
+        private static void finishAudit() {
+            if (!active || testPhase != 3)
+                return;
+            running = false;
+            auditCleanup();
+            int pass = 0;
+            int fail = 0;
+            synchronized (AUDIT_RESULTS) {
+                for (String line : AUDIT_RESULTS) {
+                    if (line.startsWith("PASS "))
+                        pass++;
+                    else if (line.startsWith("FAIL "))
+                        fail++;
+                }
+            }
+            int skip;
+            synchronized (AUDIT_SKIPS) {
+                skip = AUDIT_SKIPS.size();
+            }
+            String summary = "pass=" + pass + " fail=" + fail + " skip=" + skip
+                    + " tasks=" + TASKS.size();
+            event("audit.end", summary);
+            CrashLog.i("PerfHarness", "audit end " + summary);
+            note("AUDIT SUMMARY " + summary);
+            mainHandler.postDelayed(PerfHarness::finishTest, 350L);
+        }
+
+        private static void auditCleanup() {
+            if (activeDialog != null) {
+                try {
+                    activeDialog.dismiss();
+                } catch (Throwable ignored) {
+                }
+                if (activeDialogImpl != null) {
+                    try {
+                        if (activeDialogImpl.isShowing())
+                            activeDialogImpl.dismiss();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (activity != null) {
+                try {
+                    if (activity.perfLayoutEditor() != null)
+                        activity.perfDiscardLayoutEditor();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        private static void addTask(String name, AuditBody body) {
+            TASKS.add(new AuditTask(name, body));
+        }
+
+        private static void appendSkip(String name, String reason) {
+            synchronized (AUDIT_SKIPS) {
+                AUDIT_SKIPS.add(name + " - " + reason);
+            }
+        }
+
+        private static void buildTasks() {
+            addTabTask(0, "FILES", "tab_to_files_setup");
+            addTabTask(2, "DISPLAY", "tab_to_display");
+            addResolutionTasks();
+            addToggleTask("Fullscreen", "display_toggle_fullscreen");
+            addToggleTask("FPS counter", "display_toggle_fps_counter");
+            addTabTask(3, "GRAPHICS", "tab_to_graphics");
+            addSegmentTasks();
+            addTabTask(4, "AUDIO", "tab_to_audio");
+            addToggleTask("Sound", "audio_toggle_sound");
+            addTabTask(5, "TOUCH CONTROLS", "tab_to_touch");
+            addToggleTask("On-screen controls", "touch_toggle_controls");
+            addTouchSliderTask();
+            addToggleTask("Invert camera left/right", "touch_toggle_invert_x");
+            addToggleTask("Invert camera up/down", "touch_toggle_invert_y");
+            addLayoutEditorTask();
+            addTabTask(1, "SAVES & MUSIC", "tab_to_saves_music");
+            addSavesMusicTasks();
+            addTabTask(6, "COMMUNITY", "tab_to_community");
+            addCopyLogTask();
+            addTabTask(0, "FILES", "tab_to_files");
+            addFilesTasks();
+
+            appendSkip("play_button", "starts the native game");
+            appendSkip("join_discord", "launches external browser/Discord");
+            appendSkip("saves_import", "launches external document picker");
+            appendSkip("saves_export", "launches external document picker");
+            appendSkip("music_add", "launches external document picker");
+            appendSkip("files_storage_checklist", "launches system All files access settings");
+            appendSkip("files_folder_picker_rows", "device directory contents vary; Up/Cancel covered");
+            appendSkip("files_folder_picker_use_this_folder", "changes the selected game folder");
+            appendSkip("files_folder_picker_new_folder", "nested modal dialog not tracked by PerfHarness");
+            appendSkip("layout_props_apply_remove", "commits or mutates the touch layout");
+            appendSkip("layout_props_controls", "sliders/toggle inside Props dialog are not committed");
+        }
+
+        private static View findView(View root, Class<?> type, String label) {
+            if (root == null || root.getVisibility() != View.VISIBLE)
+                return null;
+            if ((type == null || type.isInstance(root)) && matchesLabel(root, label))
+                return root;
+            if (root instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) root;
+                for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                    View found = findView(group.getChildAt(i), type, label);
+                    if (found != null)
+                        return found;
+                }
+            }
+            return null;
+        }
+
+        private static boolean matchesLabel(View view, String label) {
+            if (label == null)
+                return true;
+            CharSequence cd = view.getContentDescription();
+            if (cd == null)
+                return false;
+            String text = cd.toString();
+            return text.equals(label) || text.startsWith(label + ",");
+        }
+
+        private static ChecklistRow findChecklist(View root, String text) {
+            List<ChecklistRow> rows = new ArrayList<ChecklistRow>();
+            collect(root, ChecklistRow.class, rows);
+            for (ChecklistRow row : rows) {
+                if (row.getVisibility() != View.VISIBLE)
+                    continue;
+                CharSequence cd = row.getContentDescription();
+                if (cd != null && cd.toString().contains(text))
+                    return row;
+            }
+            return null;
+        }
+
+        private static String toastText() {
+            if (activityDecor == null)
+                return null;
+            List<LauncherToast> toasts = new ArrayList<LauncherToast>();
+            collect(activityDecor, LauncherToast.class, toasts);
+            for (LauncherToast toast : toasts) {
+                if (toast.getVisibility() == View.VISIBLE)
+                    return toast.getText().toString();
+            }
+            return null;
+        }
+
+        private static ClipboardManager clipboard() {
+            if (activity == null)
+                return null;
+            try {
+                return (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+
+        private static ClipSnapshot snapshotClipboard() {
+            ClipSnapshot snapshot = new ClipSnapshot();
+            ClipboardManager cm = clipboard();
+            if (cm == null)
+                return snapshot;
+            try {
+                snapshot.hadClip = cm.hasPrimaryClip();
+                if (snapshot.hadClip)
+                    snapshot.clip = cm.getPrimaryClip();
+                snapshot.captured = true;
+            } catch (Throwable t) {
+                note("audit clipboard snapshot failed " + t);
+            }
+            return snapshot;
+        }
+
+        private static void restoreClipboard(ClipSnapshot snapshot) {
+            if (snapshot == null || !snapshot.captured)
+                return;
+            ClipboardManager cm = clipboard();
+            if (cm == null)
+                return;
+            try {
+                if (snapshot.hadClip && snapshot.clip != null) {
+                    cm.setPrimaryClip(snapshot.clip);
+                } else if (Build.VERSION.SDK_INT >= 28) {
+                    cm.clearPrimaryClip();
+                } else {
+                    cm.setPrimaryClip(ClipData.newPlainText("audit", ""));
+                }
+            } catch (Throwable t) {
+                note("audit clipboard restore failed " + t);
+            }
+        }
+
+        private static void primeClipboard(String value) {
+            ClipboardManager cm = clipboard();
+            if (cm == null)
+                return;
+            try {
+                cm.setPrimaryClip(ClipData.newPlainText("audit", value));
+            } catch (Throwable t) {
+                note("audit clipboard prime failed " + t);
+            }
+        }
+
+        private static String clipboardText() {
+            ClipboardManager cm = clipboard();
+            if (cm == null)
+                return null;
+            try {
+                if (!cm.hasPrimaryClip())
+                    return null;
+                ClipData clip = cm.getPrimaryClip();
+                if (clip == null || clip.getItemCount() <= 0)
+                    return null;
+                ClipData.Item item = clip.getItemAt(0);
+                if (item == null)
+                    return null;
+                CharSequence text = item.coerceToText(activity);
+                return text == null ? null : text.toString();
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+
+        private static void addTabTask(final int tab, final String label, final String name) {
+            addTask(name, f -> {
+                View tabView = findTabButton(activity.perfTabBar(), label);
+                if (tabView == null) {
+                    f.fail("missing tab button " + label);
+                    return;
+                }
+                if (activity.perfCurrentTab() == tab) {
+                    f.fail("already on tab " + label);
+                    return;
+                }
+                final long startMs = System.nanoTime();
+                if (!syntheticTap(activityDecor, tabView, () -> f.waitFor(
+                        "tab did not activate " + label, 1800L,
+                        () -> activity.perfCurrentTab() == tab
+                                && activity.perfTabBar().perfSelectedIndex() == tab,
+                        () -> f.later(470L, () -> {
+                            long elapsedMs = (System.nanoTime() - startMs) / 1000000L;
+                            f.pass("tab=" + tab + " label=" + label
+                                    + " settledMs=" + elapsedMs);
+                        })))) {
+                    f.fail("tap down unhandled tab " + label);
+                }
+            });
+        }
+
+        private static void addToggleTask(final String label, final String name) {
+            addTask(name, f -> {
+                ToggleRow row = (ToggleRow) findView(activityDecor, ToggleRow.class, label);
+                if (row == null) {
+                    f.fail("missing ToggleRow " + label);
+                    return;
+                }
+                if (!row.isEnabled()) {
+                    f.fail("disabled ToggleRow " + label);
+                    return;
+                }
+                final ToggleRow target = row;
+                final boolean before = target.perfChecked();
+                final long startMs = System.nanoTime();
+                if (!syntheticTap(activityDecor, target, () -> f.waitFor(
+                        "toggle did not change " + label, 650L,
+                        () -> target.perfChecked() != before, () -> {
+                            final boolean after = target.perfChecked();
+                            final long changeMs = (System.nanoTime() - startMs) / 1000000L;
+                            f.later(160L, () -> {
+                                if (!syntheticTap(activityDecor, target, () -> f.waitFor(
+                                        "toggle did not restore " + label, 750L,
+                                        () -> target.perfChecked() == before, () -> f.later(140L,
+                                        () -> f.pass("checked=" + before + "->" + after
+                                                + "->" + before + " changeMs=" + changeMs))))) {
+                                    f.fail("restore tap down unhandled " + label);
+                                }
+                            });
+                        }))) {
+                    f.fail("tap down unhandled ToggleRow " + label);
+                }
+            });
+        }
+
+        private static void addResolutionTasks() {
+            addTask("display_resolution_close", f -> {
+                final int before = activity.perfResolutionIndex();
+                openResolutionDialog(f, () -> {
+                    View close = findLauncherButton(dialogDecor, "Close");
+                    if (close == null) {
+                        f.fail("missing Resolution Close");
+                        return;
+                    }
+                    if (!close.isEnabled()) {
+                        f.fail("disabled Resolution Close");
+                        return;
+                    }
+                    if (!syntheticTap(dialogDecor, close, () -> f.waitFor(
+                            "Resolution dialog did not close", 1800L,
+                            () -> activeDialog == null, () -> {
+                                int after = activity.perfResolutionIndex();
+                                if (after != before) {
+                                    f.fail("Close changed resolution index=" + after
+                                            + " before=" + before);
+                                    return;
+                                }
+                                f.pass("index=" + before);
+                            }))) {
+                        f.fail("tap down unhandled Resolution Close");
+                    }
+                });
+            });
+            final int count = activity.perfResolutionCount();
+            final int original = activity.perfResolutionIndex();
+            if (count <= 0) {
+                appendSkip("display_resolution_options", "no resolution choices reported");
+                return;
+            }
+            for (int i = 0; i < count; i++)
+                addResolutionOptionTask(i, count, original);
+        }
+
+        private static void openResolutionDialog(final AuditFlow f, final Runnable onOpen) {
+            if (activeDialog != null) {
+                f.fail("dialog already open title=" + activeDialog.perfTitle());
+                return;
+            }
+            final ValueRow row = activity.perfResolutionRow();
+            if (row == null) {
+                f.fail("missing Resolution row");
+                return;
+            }
+            if (!row.isEnabled()) {
+                f.fail("disabled Resolution row");
+                return;
+            }
+            if (!syntheticTap(activityDecor, row, () -> f.waitFor(
+                    "Resolution dialog did not open", 2600L,
+                    () -> activeDialog != null && dialogDecor != null
+                            && dialogDecor.getWidth() > 0 && dialogFrameCount > 0,
+                    () -> {
+                        String title = activeDialog != null ? activeDialog.perfTitle() : null;
+                        if (!"Resolution".equals(title)) {
+                            f.fail("dialog title=" + title + " expected=Resolution");
+                            return;
+                        }
+                        f.later(120L, onOpen);
+                    }))) {
+                f.fail("tap down unhandled Resolution row");
+            }
+        }
+
+        private static void addResolutionOptionTask(final int index, final int count,
+                                                    final int original) {
+            addTask("display_resolution_option_" + index, f -> {
+                f.addCleanup(() -> {
+                    if (activity != null && activity.perfResolutionIndex() != original)
+                        activity.perfRestoreResolutionIndex(original);
+                });
+                openResolutionDialog(f, () -> tapResolutionOption(f, index, count,
+                        (chosen, label) -> {
+                            if (chosen != index) {
+                                f.fail("selected index=" + chosen + " expected=" + index);
+                                return;
+                            }
+                            final String tested = "index=" + index + " label=" + label;
+                            if (index == original) {
+                                f.pass(tested + " (original)");
+                                return;
+                            }
+                            f.later(100L, () -> openResolutionDialog(f, () ->
+                                    tapResolutionOption(f, original, count, (restored, rlabel) -> {
+                                        if (restored != original) {
+                                            f.fail("restore selected=" + restored
+                                                    + " expected=" + original);
+                                            return;
+                                        }
+                                        f.pass(tested + " restored=" + original
+                                                + " restoreLabel=" + rlabel);
+                                    })));
+                        }));
+            });
+        }
+
+        private static void tapResolutionOption(final AuditFlow f, final int index,
+                                                final int count, final OptionCallback callback) {
+            if (activeDialog == null || dialogDecor == null) {
+                f.fail("Resolution dialog not open for option " + index);
+                return;
+            }
+            List<OptionRow> rows = new ArrayList<OptionRow>();
+            collect(dialogDecor, OptionRow.class, rows);
+            if (rows.size() != count) {
+                f.fail("resolution rows=" + rows.size() + " expected=" + count);
+                return;
+            }
+            int selected = -1;
+            for (int i = 0; i < rows.size(); i++) {
+                if (rows.get(i).perfSelected()) {
+                    if (selected != -1) {
+                        f.fail("multiple selected resolution rows");
+                        return;
+                    }
+                    selected = i;
+                }
+            }
+            if (selected != activity.perfResolutionIndex()) {
+                f.fail("dialog selected=" + selected + " state="
+                        + activity.perfResolutionIndex());
+                return;
+            }
+            if (index < 0 || index >= rows.size()) {
+                f.fail("resolution index out of range " + index);
+                return;
+            }
+            final OptionRow row = rows.get(index);
+            if (!row.isEnabled() || !row.isClickable()) {
+                f.fail("resolution option not actionable index=" + index);
+                return;
+            }
+            CharSequence cd = row.getContentDescription();
+            final String label = cd == null ? "" : cd.toString();
+            if (!syntheticTap(dialogDecor, row, () -> f.waitFor(
+                    "resolution option did not close dialog index=" + index, 1800L,
+                    () -> activeDialog == null, () -> {
+                        int actual = activity.perfResolutionIndex();
+                        if (actual != index) {
+                            f.fail("selected index=" + actual + " expected=" + index
+                                    + " label=" + label);
+                            return;
+                        }
+                        callback.run(index, label);
+                    }))) {
+                f.fail("tap down unhandled resolution option " + label);
+            }
+        }
+
+        private static void addSegmentTasks() {
+            addSegmentTask(0, "LOW (DEFAULT)", "graphics_shadow_low_default");
+            addSegmentTask(1, "OFF", "graphics_shadow_off");
+            addSegmentTask(2, "HIGH", "graphics_shadow_high");
+        }
+
+        private static void addSegmentTask(final int index, final String label,
+                                           final String name) {
+            addTask(name, f -> {
+                SegmentedSelector selector = (SegmentedSelector) findView(
+                        activityDecor, SegmentedSelector.class, null);
+                if (selector == null) {
+                    f.fail("missing SegmentedSelector");
+                    return;
+                }
+                if (index < 0 || index >= selector.getChildCount()) {
+                    f.fail("missing segment index=" + index + " children="
+                            + selector.getChildCount());
+                    return;
+                }
+                final SegmentedSelector targetSelector = selector;
+                final View option = targetSelector.getChildAt(index);
+                CharSequence cd = option.getContentDescription();
+                String actualLabel = cd == null ? "" : cd.toString();
+                if (!label.equals(actualLabel)) {
+                    f.fail("segment label=" + actualLabel + " expected=" + label);
+                    return;
+                }
+                if (!option.isEnabled()) {
+                    f.fail("segment disabled " + label);
+                    return;
+                }
+                final int before = targetSelector.perfSelectedIndex();
+                if (!syntheticTap(activityDecor, option, () -> f.waitFor(
+                        "segment did not select " + label, 650L,
+                        () -> targetSelector.perfSelectedIndex() == index, () -> {
+                            if (before == index) {
+                                f.pass("index=" + index + " label=" + label
+                                        + " (already selected)");
+                                return;
+                            }
+                            final View restore = targetSelector.getChildAt(before);
+                            if (restore == null) {
+                                f.fail("missing segment restore index=" + before);
+                                return;
+                            }
+                            if (!syntheticTap(activityDecor, restore, () -> f.waitFor(
+                                    "segment did not restore " + before, 750L,
+                                    () -> targetSelector.perfSelectedIndex() == before,
+                                    () -> f.later(110L, () -> f.pass(
+                                            "index=" + before + "->" + index + "->" + before
+                                                    + " label=" + label))))) {
+                                f.fail("restore tap down unhandled segment " + label);
+                            }
+                        }))) {
+                    f.fail("tap down unhandled segment " + label);
+                }
+            });
+        }
+
+        private static float sliderXFor(SliderView slider, int value) {
+            float start = Ui.dp(16f) + Ui.dp(8f);
+            float end = slider.getWidth() - Ui.dp(16f) - Ui.dp(8f);
+            int min = slider.perfMin();
+            int max = slider.perfMax();
+            float fraction = max == min ? 0f : (value - min) / (float) (max - min);
+            return start + (end - start) * fraction;
+        }
+
+        private static float sliderYFor(SliderView slider) {
+            return Math.max(1f, slider.getHeight() - Ui.dp(2f));
+        }
+
+        private static void dragSlider(final AuditFlow f, final SliderView slider,
+                                       final int targetValue, final Runnable after) {
+            if (slider == null || !slider.isAttachedToWindow()) {
+                f.fail("slider not attached");
+                return;
+            }
+            final float startX = sliderXFor(slider, slider.perfValue());
+            final float endX = sliderXFor(slider, targetValue);
+            final float y = sliderYFor(slider);
+            final long downMs = SystemClock.uptimeMillis();
+            boolean down = dispatchMotion(slider, MotionEvent.ACTION_DOWN, downMs, downMs,
+                    startX, y);
+            event("slider.down", (down ? "handled " : "unhandled ")
+                    + slider.perfValue() + " target=" + targetValue);
+            if (!down) {
+                f.fail("slider ACTION_DOWN not handled");
+                return;
+            }
+            f.later(50L, () -> {
+                boolean move = dispatchMotion(slider, MotionEvent.ACTION_MOVE, downMs,
+                        SystemClock.uptimeMillis(), endX, y);
+                if (!move) {
+                    f.fail("slider ACTION_MOVE not handled");
+                    return;
+                }
+                f.later(60L, () -> {
+                    boolean up = dispatchMotion(slider, MotionEvent.ACTION_UP, downMs,
+                            SystemClock.uptimeMillis(), endX, y);
+                    event("slider.up", (up ? "handled " : "unhandled ")
+                            + slider.perfValue() + " target=" + targetValue);
+                    if (!up) {
+                        f.fail("slider ACTION_UP not handled");
+                        return;
+                    }
+                    if (after != null)
+                        after.run();
+                });
+            });
+        }
+
+        private static void setSliderValueSync(SliderView slider, int value) {
+            if (slider == null || !slider.isAttachedToWindow())
+                return;
+            float x = sliderXFor(slider, value);
+            float y = sliderYFor(slider);
+            long now = SystemClock.uptimeMillis();
+            dispatchMotion(slider, MotionEvent.ACTION_DOWN, now, now, x, y);
+            dispatchMotion(slider, MotionEvent.ACTION_MOVE, now, now + 1, x, y);
+            dispatchMotion(slider, MotionEvent.ACTION_UP, now, now + 2, x, y);
+        }
+
+        private static void addTouchSliderTask() {
+            addTask("touch_sensitivity_slider", f -> {
+                final SliderView slider = (SliderView) findView(
+                        activityDecor, SliderView.class, "Screen touch sensitivity");
+                if (slider == null) {
+                    f.fail("missing Screen touch sensitivity slider");
+                    return;
+                }
+                if (!slider.isEnabled()) {
+                    f.fail("sensitivity slider disabled");
+                    return;
+                }
+                final int before = slider.perfValue();
+                final int min = slider.perfMin();
+                final int max = slider.perfMax();
+                final int step = Math.max(1, slider.perfStep());
+                int desired = before - step * 10;
+                if (desired < min)
+                    desired = before + step * 10;
+                if (desired > max)
+                    desired = max;
+                if (desired == before) {
+                    f.pass("single value=" + before + " range=" + min + ".." + max);
+                    return;
+                }
+                final int targetValue = desired;
+                f.addCleanup(() -> {
+                    if (slider.perfValue() != before)
+                        setSliderValueSync(slider, before);
+                });
+                dragSlider(f, slider, targetValue, () -> f.waitFor(
+                        "slider did not reach " + targetValue, 700L,
+                        () -> slider.perfValue() == targetValue, () -> f.later(100L, () ->
+                                dragSlider(f, slider, before, () -> f.waitFor(
+                                        "slider did not restore " + before, 700L,
+                                        () -> slider.perfValue() == before, () -> f.later(100L,
+                                        () -> f.pass("value=" + before + "->" + targetValue
+                                                + "->" + before + " range=" + min + ".." + max
+                                                + " step=" + step)))))));
+            });
+        }
+
+        private static void addLayoutEditorTask() {
+            addTask("touch_layout_editor_flow", f -> {
+                f.addCleanup(() -> {
+                    if (activity != null && activity.perfLayoutEditor() != null)
+                        activity.perfDiscardLayoutEditor();
+                });
+                final View edit = findView(activityDecor, LauncherButton.class, "Edit Layout");
+                if (edit == null) {
+                    f.fail("missing Edit Layout button");
+                    return;
+                }
+                if (!edit.isEnabled()) {
+                    f.fail("Edit Layout button disabled");
+                    return;
+                }
+                if (!syntheticTap(activityDecor, edit, () -> f.waitFor(
+                        "layout editor did not open", 1600L,
+                        () -> activity.perfLayoutEditor() != null,
+                        () -> f.later(170L, () -> layoutEditorBegin(f))))) {
+                    f.fail("tap down unhandled Edit Layout");
+                }
+            });
+        }
+
+        private static void layoutEditorBegin(final AuditFlow f) {
+            TouchLayoutEditorView editor = activity.perfLayoutEditor();
+            if (editor == null) {
+                f.fail("layout editor vanished");
+                return;
+            }
+            final int originalCount = editor.layout().items().size();
+            boolean missing = false;
+            for (String id : TouchLayoutEditorView.ALL_IDS) {
+                if (editor.layout().find(id) == null) {
+                    missing = true;
+                    break;
+                }
+            }
+            if (!missing) {
+                appendSkip("layout_editor_add_props_undo_redo",
+                        "persisted layout already has every optional control");
+                layoutEditorSave(f, originalCount, "all controls present");
+                return;
+            }
+            openAddDialog(f, originalCount, true);
+        }
+
+        private static void openAddDialog(final AuditFlow f, final int originalCount,
+                                          final boolean testCancel) {
+            View add = findView(activityDecor, LauncherButton.class, "+ Add");
+            if (add == null) {
+                f.fail("missing + Add button");
+                return;
+            }
+            if (!add.isEnabled()) {
+                f.fail("+ Add button disabled");
+                return;
+            }
+            if (!syntheticTap(activityDecor, add, () -> f.waitFor(
+                    "Add control dialog did not open", 2000L,
+                    () -> activeDialog != null && dialogDecor != null
+                            && dialogDecor.getWidth() > 0 && dialogFrameCount > 0,
+                    () -> {
+                        String title = activeDialog != null ? activeDialog.perfTitle() : null;
+                        if (!"Add control".equals(title)) {
+                            f.fail("Add dialog title=" + title);
+                            return;
+                        }
+                        f.later(120L, () -> {
+                            if (testCancel)
+                                layoutEditorAddCancel(f, originalCount);
+                            else
+                                layoutEditorAddChoose(f, originalCount);
+                        });
+                    }))) {
+                f.fail("tap down unhandled + Add");
+            }
+        }
+
+        private static void layoutEditorAddCancel(final AuditFlow f, final int originalCount) {
+            View cancel = findLauncherButton(dialogDecor, "Cancel");
+            if (cancel == null) {
+                f.fail("missing Add control Cancel");
+                return;
+            }
+            if (!syntheticTap(dialogDecor, cancel, () -> f.waitFor(
+                    "Add control Cancel did not close dialog", 1600L,
+                    () -> activeDialog == null, () -> {
+                        TouchLayoutEditorView editor = activity.perfLayoutEditor();
+                        if (editor == null) {
+                            f.fail("editor vanished after Add Cancel");
+                            return;
+                        }
+                        if (editor.layout().items().size() != originalCount) {
+                            f.fail("Add Cancel changed item count="
+                                    + editor.layout().items().size());
+                            return;
+                        }
+                        openAddDialog(f, originalCount, false);
+                    }))) {
+                f.fail("tap down unhandled Add control Cancel");
+            }
+        }
+
+        private static void layoutEditorAddChoose(final AuditFlow f, final int originalCount) {
+            List<OptionRow> rows = new ArrayList<OptionRow>();
+            collect(dialogDecor, OptionRow.class, rows);
+            OptionRow option = null;
+            for (OptionRow row : rows) {
+                if (row.isClickable() && row.isEnabled()) {
+                    option = row;
+                    break;
+                }
+            }
+            if (option == null) {
+                f.fail("Add control dialog has no selectable options");
+                return;
+            }
+            final OptionRow target = option;
+            CharSequence cd = target.getContentDescription();
+            final String optionLabel = cd == null ? "" : cd.toString();
+            if (!syntheticTap(dialogDecor, target, () -> f.waitFor(
+                    "Add option did not close dialog", 1800L,
+                    () -> activeDialog == null, () -> f.waitFor(
+                    "control was not added", 800L,
+                    () -> {
+                        TouchLayoutEditorView editor = activity.perfLayoutEditor();
+                        return editor != null
+                                && editor.layout().items().size() == originalCount + 1
+                                && editor.hasSelection()
+                                && editor.selectedItem() != null;
+                    },
+                    () -> layoutEditorProps(f, originalCount, optionLabel))))) {
+                f.fail("tap down unhandled Add option " + optionLabel);
+            }
+        }
+
+        private static void layoutEditorProps(final AuditFlow f, final int originalCount,
+                                              final String optionLabel) {
+            TouchLayoutEditorView editor = activity.perfLayoutEditor();
+            if (editor == null) {
+                f.fail("editor vanished before Props");
+                return;
+            }
+            TouchLayout.Item selected = editor.selectedItem();
+            if (selected == null) {
+                f.fail("no selected control before Props");
+                return;
+            }
+            final String selectedLabel = selected.label;
+            View props = findView(activityDecor, LauncherButton.class, "Props");
+            if (props == null) {
+                f.fail("missing Props button");
+                return;
+            }
+            if (!props.isEnabled()) {
+                f.fail("Props button disabled after Add");
+                return;
+            }
+            if (!syntheticTap(activityDecor, props, () -> f.waitFor(
+                    "Props dialog did not open", 2000L,
+                    () -> activeDialog != null && dialogDecor != null
+                            && dialogDecor.getWidth() > 0 && dialogFrameCount > 0,
+                    () -> {
+                        String title = activeDialog != null ? activeDialog.perfTitle() : null;
+                        if (!selectedLabel.equals(title)) {
+                            f.fail("Props title=" + title + " expected=" + selectedLabel);
+                            return;
+                        }
+                        List<SliderView> sliders = new ArrayList<SliderView>();
+                        collect(dialogDecor, SliderView.class, sliders);
+                        List<ToggleRow> toggles = new ArrayList<ToggleRow>();
+                        collect(dialogDecor, ToggleRow.class, toggles);
+                        if (sliders.size() < 2 || toggles.isEmpty()) {
+                            f.fail("Props controls missing sliders=" + sliders.size()
+                                    + " toggles=" + toggles.size());
+                            return;
+                        }
+                        f.later(100L, () -> {
+                            View cancel = findLauncherButton(dialogDecor, "Cancel");
+                            if (cancel == null) {
+                                f.fail("missing Props Cancel");
+                                return;
+                            }
+                            if (!syntheticTap(dialogDecor, cancel, () -> f.waitFor(
+                                    "Props Cancel did not close dialog", 1600L,
+                                    () -> activeDialog == null, () -> layoutEditorUndoRedo(f,
+                                    originalCount, optionLabel, selectedLabel,
+                                    sliders.size(), toggles.size())))) {
+                                f.fail("tap down unhandled Props Cancel");
+                            }
+                        });
+                    }))) {
+                f.fail("tap down unhandled Props");
+            }
+        }
+
+        private static void layoutEditorUndoRedo(final AuditFlow f, final int originalCount,
+                                                 final String optionLabel,
+                                                 final String selectedLabel,
+                                                 final int propSliders,
+                                                 final int propToggles) {
+            TouchLayoutEditorView editor = activity.perfLayoutEditor();
+            if (editor == null) {
+                f.fail("editor vanished before Undo");
+                return;
+            }
+            final View undo = findView(activityDecor, LauncherButton.class, "Undo");
+            if (undo == null || !undo.isEnabled()) {
+                f.fail("Undo missing or disabled after Add");
+                return;
+            }
+            if (!syntheticTap(activityDecor, undo, () -> f.waitFor(
+                    "Undo did not revert Add", 900L,
+                    () -> {
+                        TouchLayoutEditorView ed = activity.perfLayoutEditor();
+                        return ed != null && ed.layout().items().size() == originalCount
+                                && ed.selectedItem() == null && !ed.canUndo();
+                    }, () -> {
+                        final View redo = findView(activityDecor, LauncherButton.class, "Redo");
+                        if (redo == null || !redo.isEnabled()) {
+                            f.fail("Redo missing or disabled after Undo");
+                            return;
+                        }
+                        if (!syntheticTap(activityDecor, redo, () -> f.waitFor(
+                                "Redo did not restore Add", 900L,
+                                () -> {
+                                    TouchLayoutEditorView ed = activity.perfLayoutEditor();
+                                    return ed != null
+                                            && ed.layout().items().size() == originalCount + 1
+                                            && ed.selectedItem() == null && !ed.canRedo();
+                                }, () -> {
+                                    final View undo2 = findView(activityDecor,
+                                            LauncherButton.class, "Undo");
+                                    if (undo2 == null || !undo2.isEnabled()) {
+                                        f.fail("Undo missing or disabled after Redo");
+                                        return;
+                                    }
+                                    if (!syntheticTap(activityDecor, undo2, () -> f.waitFor(
+                                            "second Undo did not restore original", 900L,
+                                            () -> {
+                                                TouchLayoutEditorView ed =
+                                                        activity.perfLayoutEditor();
+                                                return ed != null
+                                                        && ed.layout().items().size()
+                                                        == originalCount
+                                                        && ed.selectedItem() == null
+                                                        && !ed.canUndo();
+                                            }, () -> layoutEditorSave(f, originalCount,
+                                            "added=" + optionLabel + " selectedLabel="
+                                                    + selectedLabel + " propsControls="
+                                                    + propSliders + "sliders/"
+                                                    + propToggles + "toggles"
+                                                    + " addCancel=ok undoRedo=2/1/2")))) {
+                                        f.fail("tap down unhandled second Undo");
+                                    }
+                                }))) {
+                            f.fail("tap down unhandled Redo");
+                        }
+                    }))) {
+                f.fail("tap down unhandled Undo");
+            }
+        }
+
+        private static void layoutEditorSave(final AuditFlow f, final int originalCount,
+                                             final String detail) {
+            View save = findView(activityDecor, LauncherButton.class, "Save");
+            if (save == null) {
+                f.fail("missing Save button");
+                return;
+            }
+            if (!save.isEnabled()) {
+                f.fail("Save button disabled");
+                return;
+            }
+            if (!syntheticTap(activityDecor, save, () -> f.waitFor(
+                    "editor did not close after Save", 1700L,
+                    () -> activity.perfLayoutEditor() == null
+                            && "Touch layout saved".equals(toastText()),
+                    () -> f.later(130L, () -> f.pass("originalCount=" + originalCount
+                            + " " + detail))))) {
+                f.fail("tap down unhandled Save");
+            }
+        }
+
+        private static void addSavesMusicTasks() {
+            final AuditFinder saveFolder = () ->
+                    findView(activityDecor, ActionRow.class, "Save folder");
+            final AuditFinder musicFolder = () ->
+                    findView(activityDecor, ActionRow.class, "Music folder");
+            addDialogCloseTask("saves_dialog_close", saveFolder, "Save files", "Close");
+            addCopyPathTask("saves_dialog_copy_path", saveFolder, "Save files",
+                    () -> activity.perfSaveFolderPath(), "Copy path",
+                    "Save folder path copied");
+            addDialogCloseTask("music_dialog_close", musicFolder, "User tracks", "Close");
+            addCopyPathTask("music_dialog_copy_path", musicFolder, "User tracks",
+                    () -> activity.perfMusicFolderPath(), "Copy path",
+                    "Music folder path copied");
+        }
+
+        private static void openDialogTrigger(final AuditFlow f, final View trigger,
+                                              final String expectedTitle,
+                                              final Runnable onOpen) {
+            if (activeDialog != null) {
+                f.fail("dialog already open title=" + activeDialog.perfTitle());
+                return;
+            }
+            if (trigger == null) {
+                f.fail("missing trigger for " + expectedTitle);
+                return;
+            }
+            if (!trigger.isEnabled()) {
+                f.fail("disabled trigger for " + expectedTitle);
+                return;
+            }
+            if (!syntheticTap(activityDecor, trigger, () -> f.waitFor(
+                    "dialog did not open title=" + expectedTitle, 2600L,
+                    () -> activeDialog != null && dialogDecor != null
+                            && dialogDecor.getWidth() > 0 && dialogFrameCount > 0,
+                    () -> {
+                        String title = activeDialog != null ? activeDialog.perfTitle() : null;
+                        if (!expectedTitle.equals(title)) {
+                            f.fail("dialog title=" + title + " expected=" + expectedTitle);
+                            return;
+                        }
+                        f.later(120L, onOpen);
+                    }))) {
+                f.fail("tap down unhandled trigger for " + expectedTitle);
+            }
+        }
+
+        private static void addDialogCloseTask(final String name, final AuditFinder triggerFinder,
+                                               final String expectedTitle,
+                                               final String actionLabel) {
+            addTask(name, f -> openDialogTrigger(f, triggerFinder.find(), expectedTitle, () -> {
+                final View action = findLauncherButton(dialogDecor, actionLabel);
+                if (action == null) {
+                    f.fail("missing dialog action " + actionLabel);
+                    return;
+                }
+                if (!action.isEnabled()) {
+                    f.fail("disabled dialog action " + actionLabel);
+                    return;
+                }
+                if (!syntheticTap(dialogDecor, action, () -> f.waitFor(
+                        "dialog did not close via " + actionLabel, 1800L,
+                        () -> activeDialog == null, () -> f.pass("dialog=" + expectedTitle
+                                + " action=" + actionLabel)))) {
+                    f.fail("tap down unhandled dialog action " + actionLabel);
+                }
+            }));
+        }
+
+        private static void addCopyPathTask(final String name, final AuditFinder triggerFinder,
+                                            final String expectedTitle, final AuditText expectedPath,
+                                            final String actionLabel, final String expectedToast) {
+            addTask(name, f -> openDialogTrigger(f, triggerFinder.find(), expectedTitle, () -> {
+                final ClipSnapshot snapshot = snapshotClipboard();
+                f.addCleanup(() -> restoreClipboard(snapshot));
+                primeClipboard("poarthy_audit_not_copied");
+                final View action = findLauncherButton(dialogDecor, actionLabel);
+                if (action == null) {
+                    f.fail("missing dialog action " + actionLabel);
+                    return;
+                }
+                if (!action.isEnabled()) {
+                    f.fail("disabled dialog action " + actionLabel);
+                    return;
+                }
+                if (!syntheticTap(dialogDecor, action, () -> f.waitFor(
+                        "dialog did not close via " + actionLabel, 1800L,
+                        () -> activeDialog == null, () -> {
+                            final String want = expectedPath.get();
+                            f.waitFor("clipboard did not receive expected path", 1000L,
+                                    () -> want != null && want.equals(clipboardText()),
+                                    () -> f.waitFor("copy path toast missing", 600L,
+                                            () -> expectedToast.equals(toastText()),
+                                            () -> f.pass("path=" + want + " toast="
+                                                    + expectedToast)));
+                        }))) {
+                    f.fail("tap down unhandled dialog action " + actionLabel);
+                }
+            }));
+        }
+
+        private static String expectedCopiedLog(File file) {
+            if (file == null)
+                return null;
+            StringBuilder out = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                char[] buffer = new char[8192];
+                int n;
+                while ((n = reader.read(buffer)) > 0)
+                    out.append(buffer, 0, n);
+            } catch (Throwable t) {
+                return null;
+            }
+            if (out.length() > 200000)
+                out.delete(0, out.length() - 200000);
+            return out.toString();
+        }
+
+        private static void addCopyLogTask() {
+            addTask("community_copy_log", f -> {
+                final View row = findView(activityDecor, ActionRow.class,
+                        "Copy log (port.log)");
+                if (row == null) {
+                    f.fail("missing Copy log row");
+                    return;
+                }
+                if (!row.isEnabled()) {
+                    f.fail("Copy log row disabled");
+                    return;
+                }
+                final ClipSnapshot snapshot = snapshotClipboard();
+                f.addCleanup(() -> restoreClipboard(snapshot));
+                primeClipboard("poarthy_audit_not_copied");
+                final File log = activity.perfLogFile();
+                final boolean hasLog = log != null && log.isFile() && log.length() > 0;
+                final String expected = hasLog ? expectedCopiedLog(log) : null;
+                if (hasLog && expected == null) {
+                    f.fail("could not read log " + log.getAbsolutePath()
+                            + " for audit verification");
+                    return;
+                }
+                if (!syntheticTap(activityDecor, row, () -> {
+                    if (hasLog) {
+                        f.waitFor("Log copied toast missing", 800L,
+                                () -> {
+                                    String toast = toastText();
+                                    return toast != null && toast.startsWith("Log copied (");
+                                }, () -> f.waitFor("clipboard log mismatch", 1000L,
+                                () -> expected != null && expected.equals(clipboardText()),
+                                () -> f.pass("chars=" + expected.length()
+                                        + " source=" + log.getAbsolutePath())));
+                    } else {
+                        f.waitFor("No log toast missing", 800L,
+                                () -> {
+                                    String toast = toastText();
+                                    return toast != null && toast.startsWith("No log yet.");
+                                }, () -> f.pass("noLogPath="
+                                + (log != null ? log.getAbsolutePath() : "null")));
+                    }
+                })) {
+                    f.fail("tap down unhandled Copy log");
+                }
+            });
+        }
+
+        private static void addFilesTasks() {
+            final AuditFinder pathBox = () ->
+                    findView(activityDecor, PathBoxView.class, null);
+            final AuditFinder chooseFolder = () ->
+                    findView(activityDecor, ActionRow.class, "Choose folder");
+            addDialogCloseTask("files_path_dialog_cancel", pathBox, "Game folder", "Cancel");
+            addDialogCloseTask("files_path_dialog_save", pathBox, "Game folder", "Save");
+            addDialogCloseTask("files_folder_picker_cancel", chooseFolder,
+                    "Choose the game folder", "Cancel");
+            addFolderPickerUpTask();
+            addFindAutomaticallyTask();
+            addSimpleFileActionTask("files_recheck", "Recheck files");
+            addFilesChecklistTask();
+        }
+
+        private static void addFolderPickerUpTask() {
+            addTask("files_folder_picker_up_cancel", f -> {
+                final View trigger = findView(activityDecor, ActionRow.class, "Choose folder");
+                openDialogTrigger(f, trigger, "Choose the game folder", () -> {
+                    final PathBoxView path = (PathBoxView) findView(dialogDecor,
+                            PathBoxView.class, null);
+                    final View up = findLauncherButton(dialogDecor, "Up");
+                    if (path == null || up == null) {
+                        f.fail("folder picker missing pathView=" + (path != null)
+                                + " up=" + (up != null));
+                        return;
+                    }
+                    final String before = String.valueOf(path.getContentDescription());
+                    if (!up.isEnabled()) {
+                        cancelFolderPicker(f, "Up disabled at root; path=" + before);
+                        return;
+                    }
+                    if (!syntheticTap(dialogDecor, up, () -> f.waitFor(
+                            "Up did not change folder", 1200L,
+                            () -> {
+                                CharSequence cd = path.getContentDescription();
+                                return cd != null && !before.contentEquals(cd);
+                            }, () -> {
+                                String after = String.valueOf(path.getContentDescription());
+                                f.later(100L, () -> cancelFolderPicker(f,
+                                        "pathChanged=" + before + " -> " + after));
+                            }))) {
+                        f.fail("tap down unhandled Up");
+                    }
+                });
+            });
+        }
+
+        private static void cancelFolderPicker(final AuditFlow f, final String detail) {
+            View cancel = findLauncherButton(dialogDecor, "Cancel");
+            if (cancel == null) {
+                f.fail("missing folder picker Cancel");
+                return;
+            }
+            if (!cancel.isEnabled()) {
+                f.fail("folder picker Cancel disabled");
+                return;
+            }
+            if (!syntheticTap(dialogDecor, cancel, () -> f.waitFor(
+                    "folder picker did not close", 1700L,
+                    () -> activeDialog == null, () -> f.pass(detail + " Cancel=closed")))) {
+                f.fail("tap down unhandled folder picker Cancel");
+            }
+        }
+
+        private static void addFindAutomaticallyTask() {
+            addTask("files_find_automatically", f -> {
+                final View row = findView(activityDecor, ActionRow.class,
+                        "Find automatically");
+                if (row == null) {
+                    f.fail("missing Find automatically row");
+                    return;
+                }
+                if (!row.isEnabled()) {
+                    f.fail("Find automatically row disabled");
+                    return;
+                }
+                final String pathBefore = activity.perfGameFolderPath();
+                final boolean filesBefore = activity.perfFilesReady();
+                f.addCleanup(() -> {
+                    if (activity != null
+                            && !pathBefore.equals(activity.perfGameFolderPath()))
+                        activity.perfRestoreGameFolderPath(pathBefore);
+                });
+                if (!syntheticTap(activityDecor, row, () -> {
+                    if (filesBefore) {
+                        f.later(160L, () -> {
+                            if (activeDialog != null) {
+                                f.fail("Find automatically opened a dialog");
+                                return;
+                            }
+                            if (!pathBefore.equals(activity.perfGameFolderPath())) {
+                                f.fail("Find automatically changed path while ready");
+                                return;
+                            }
+                            f.pass("already ready path=" + pathBefore);
+                        });
+                        return;
+                    }
+                    f.waitFor("Find automatically gave no result toast", 1400L,
+                            () -> {
+                                String toast = toastText();
+                                return toast != null
+                                        && (toast.startsWith("Found the game files in ")
+                                        || toast.startsWith("No game folder found."));
+                            }, () -> {
+                                String toast = String.valueOf(toastText());
+                                String pathAfter = activity.perfGameFolderPath();
+                                boolean filesAfter = activity.perfFilesReady();
+                                boolean pathChanged = !pathBefore.equals(pathAfter);
+                                if (activeDialog != null) {
+                                    f.fail("Find automatically opened a dialog");
+                                    return;
+                                }
+                                if (toast.startsWith("Found the game files in ")) {
+                                    if (!filesAfter) {
+                                        f.fail("found toast but files not ready path="
+                                                + pathAfter);
+                                        return;
+                                    }
+                                    if (!pathChanged) {
+                                        f.fail("found toast but path unchanged");
+                                        return;
+                                    }
+                                } else {
+                                    if (filesAfter) {
+                                        f.fail("no-folder toast but files ready path="
+                                                + pathAfter);
+                                        return;
+                                    }
+                                    if (pathChanged) {
+                                        f.fail("no-folder toast changed path to " + pathAfter);
+                                        return;
+                                    }
+                                }
+                                f.pass("files=" + filesBefore + "->" + filesAfter
+                                        + " pathChanged=" + pathChanged + " toast=" + toast);
+                            });
+                })) {
+                    f.fail("tap down unhandled Find automatically");
+                }
+            });
+        }
+
+        private static void addSimpleFileActionTask(final String name, final String label) {
+            addTask(name, f -> {
+                final View row = findView(activityDecor, ActionRow.class, label);
+                if (row == null) {
+                    f.fail("missing ActionRow " + label);
+                    return;
+                }
+                if (!row.isEnabled()) {
+                    f.fail("disabled ActionRow " + label);
+                    return;
+                }
+                final int tabBefore = activity.perfCurrentTab();
+                final boolean filesBefore = activity.perfFilesReady();
+                final boolean accessBefore = activity.perfAccessGranted();
+                if (!syntheticTap(activityDecor, row, () -> f.later(300L, () -> {
+                    if (activeDialog != null) {
+                        f.fail("unexpected dialog " + activeDialog.perfTitle());
+                        return;
+                    }
+                    if (activity.perfCurrentTab() != tabBefore) {
+                        f.fail("tab changed " + tabBefore + "->" + activity.perfCurrentTab());
+                        return;
+                    }
+                    f.pass("label=" + label + " files=" + filesBefore + "->"
+                            + activity.perfFilesReady() + " access=" + accessBefore + "->"
+                            + activity.perfAccessGranted());
+                }))) {
+                    f.fail("tap down unhandled " + label);
+                }
+            });
+        }
+
+        private static void addFilesChecklistTask() {
+            addTask("files_checklist_game_files", f -> {
+                final ChecklistRow row = findChecklist(activityDecor, "Game files");
+                if (row == null) {
+                    f.fail("missing Game files checklist row");
+                    return;
+                }
+                if (!row.isClickable()) {
+                    f.pass("state=ready actionable=false description="
+                            + String.valueOf(row.getContentDescription()));
+                    return;
+                }
+                if (!row.isEnabled()) {
+                    f.fail("Game files checklist clickable but disabled");
+                    return;
+                }
+                final String before = String.valueOf(row.getContentDescription());
+                if (!syntheticTap(activityDecor, row, () -> f.waitFor(
+                        "Game files checklist did not open picker", 1900L,
+                        () -> activeDialog != null && dialogDecor != null
+                                && dialogDecor.getWidth() > 0 && dialogFrameCount > 0,
+                        () -> {
+                            String title = activeDialog != null
+                                    ? activeDialog.perfTitle() : null;
+                            if (!"Choose the game folder".equals(title)) {
+                                f.fail("checklist dialog title=" + title);
+                                return;
+                            }
+                            f.later(110L, () -> cancelFolderPicker(f,
+                                    "checklistOpenedPicker=true before=" + before));
+                        }))) {
+                    f.fail("tap down unhandled Game files checklist");
+                }
+            });
+        }
+    }
+
 }
