@@ -202,6 +202,7 @@ public final class PerfHarness {
             trigger.delete();
         } catch (Throwable ignored) {
         }
+        CrashLog.i("PerfHarness", "trigger consumed");
         activity = gate;
         activityWindow = gate.getWindow();
         activityDecor = activityWindow != null ? activityWindow.getDecorView() : null;
@@ -236,9 +237,11 @@ public final class PerfHarness {
                     windowWidth = activityDecor.getWidth();
                     windowHeight = activityDecor.getHeight();
                     event("activity.firstFrame", windowWidth + "x" + windowHeight);
+                    CrashLog.i("PerfHarness", "first frame " + windowWidth + "x" + windowHeight);
                     if (!startScheduled) {
                         startScheduled = true;
                         mainHandler.postDelayed(PerfHarness::beginPhase1, INITIAL_SETTLE_MS);
+                        CrashLog.i("PerfHarness", "phase1 scheduled");
                     }
                 }
                 if (uiSampling) {
@@ -252,6 +255,7 @@ public final class PerfHarness {
             }
         };
         activityDecor.getViewTreeObserver().addOnPreDrawListener(activityPreDrawListener);
+        CrashLog.i("PerfHarness", "waiting for first frame");
     }
 
     public static boolean isActive() {
@@ -520,6 +524,9 @@ public final class PerfHarness {
         dialogScroll = findAncestorScroll(rows.get(0));
         dialogPanel = dialogScroll != null && dialogScroll.getParent() instanceof ViewGroup
                 ? (ViewGroup) dialogScroll.getParent() : null;
+        CrashLog.i("PerfHarness", "dialog shown rows=" + rows.size()
+                + " scroll=" + (dialogScroll != null)
+                + " panel=" + (dialogPanel != null));
         dialogFrameCount = 0;
         dialogFirstFrameNs = 0L;
         dialogGeometrySampling = true;
@@ -539,6 +546,8 @@ public final class PerfHarness {
                     dialogFirstFrameNs = now;
                     event("dialog.firstPreDraw",
                             dialogDecor.getWidth() + "x" + dialogDecor.getHeight());
+                    CrashLog.i("PerfHarness", "dialog first preDraw "
+                            + dialogDecor.getWidth() + "x" + dialogDecor.getHeight());
                     if (testPhase == 1 && currentScenarioName != null
                             && currentScenarioName.startsWith("dialog_open_")) {
                         dialogShownInPhase = true;
@@ -568,6 +577,7 @@ public final class PerfHarness {
         if (!active)
             return;
         event("dialog.dismissed");
+        CrashLog.i("PerfHarness", "dialog dismissed");
         if (wrapper != activeDialog)
             return;
         if (dialogWindow != null && dialogFrameListener != null) {
@@ -719,23 +729,28 @@ public final class PerfHarness {
     }
 
     private static void syntheticTap(final View root, final View target, final Runnable afterUp) {
-        if (root == null || target == null) {
+        if (target == null) {
             if (afterUp != null)
                 afterUp.run();
             return;
         }
-        final float[] pt = centerIn(root, target);
+        final float x = target.getWidth() * 0.5f;
+        final float y = target.getHeight() * 0.5f;
         final long downMs = SystemClock.uptimeMillis();
-        boolean downHandled = dispatchMotion(root, MotionEvent.ACTION_DOWN, downMs, downMs,
-                pt[0], pt[1]);
+        boolean downHandled = dispatchMotion(target, MotionEvent.ACTION_DOWN, downMs, downMs, x, y);
         event("tap.down", (downHandled ? "handled " : "unhandled ")
-                + target.getClass().getSimpleName());
+                + target.getClass().getSimpleName() + " size=" + target.getWidth() + "x"
+                + target.getHeight() + " at=" + Math.round(x) + "," + Math.round(y));
+        CrashLog.i("PerfHarness", "tap down " + target.getClass().getSimpleName()
+                + " handled=" + downHandled + " size=" + target.getWidth() + "x"
+                + target.getHeight());
         mainHandler.postDelayed(() -> {
             long upMs = SystemClock.uptimeMillis();
-            boolean upHandled = dispatchMotion(root, MotionEvent.ACTION_UP, downMs, upMs,
-                    pt[0], pt[1]);
+            boolean upHandled = dispatchMotion(target, MotionEvent.ACTION_UP, downMs, upMs, x, y);
             event("tap.up", (upHandled ? "handled " : "unhandled ")
                     + target.getClass().getSimpleName());
+            CrashLog.i("PerfHarness", "tap up " + target.getClass().getSimpleName()
+                    + " handled=" + upHandled);
             if (afterUp != null)
                 afterUp.run();
         }, TAP_HOLD_MS);
@@ -831,6 +846,7 @@ public final class PerfHarness {
     private static void beginPhase1() {
         if (!active)
             return;
+        CrashLog.i("PerfHarness", "phase1 begin");
         testPhase = 1;
         tabStep = 0;
         startNextTab();
@@ -845,6 +861,7 @@ public final class PerfHarness {
         }
         final int target = TAB_TARGETS[tabStep];
         final String scenario = TAB_SCENARIOS[tabStep];
+        CrashLog.i("PerfHarness", "tab step " + tabStep + " target " + target);
         final View targetView = findTabButton(activity.perfTabBar(), TAB_LABELS[target]);
         if (targetView == null) {
             note("ERROR missing tab button " + TAB_LABELS[target]);
@@ -988,32 +1005,21 @@ public final class PerfHarness {
         if (!active || testPhase != 1)
             return;
         final ScrollView scroll = dialogScroll;
-        final View decor = dialogDecor;
-        if (scroll == null || decor == null) {
+        if (scroll == null) {
             abort("scroll view missing");
             return;
         }
         beginScenario(name);
         uiSampling = true;
         event("scroll.startY", scroll.getScrollY());
-        Rect sr = new Rect();
-        if (!scroll.getGlobalVisibleRect(sr) || sr.height() <= 0) {
-            note("ERROR scroll viewport empty");
-            uiSampling = false;
-            endScenario();
-            if (onDone != null)
-                onDone.run();
-            return;
-        }
-        int[] dloc = new int[2];
-        decor.getLocationOnScreen(dloc);
-        final float cx = sr.exactCenterX() - dloc[0];
-        float topY = sr.top + sr.height() * 0.28f - dloc[1];
-        float bottomY = sr.top + sr.height() * 0.72f - dloc[1];
+        CrashLog.i("PerfHarness", "fling " + name + " startY=" + scroll.getScrollY());
+        final float cx = scroll.getWidth() * 0.5f;
+        final float topY = scroll.getHeight() * 0.28f;
+        final float bottomY = scroll.getHeight() * 0.72f;
         final float startY = fingerUp ? bottomY : topY;
         final float endY = fingerUp ? topY : bottomY;
         final long downMs = SystemClock.uptimeMillis();
-        dispatchMotion(decor, MotionEvent.ACTION_DOWN, downMs, downMs, cx, startY);
+        dispatchMotion(scroll, MotionEvent.ACTION_DOWN, downMs, downMs, cx, startY);
         event("tap.down", "scroll");
         mainHandler.postDelayed(new Runnable() {
             int step = 1;
@@ -1026,18 +1032,20 @@ public final class PerfHarness {
                 float t = (float) step / steps;
                 float y = startY + (endY - startY) * t;
                 long eventMs = SystemClock.uptimeMillis();
-                dispatchMotion(decor, MotionEvent.ACTION_MOVE, downMs, eventMs, cx, y);
+                dispatchMotion(scroll, MotionEvent.ACTION_MOVE, downMs, eventMs, cx, y);
                 if (step < steps) {
                     step++;
                     mainHandler.postDelayed(this, 10L);
                 } else {
                     long upMs = SystemClock.uptimeMillis();
-                    dispatchMotion(decor, MotionEvent.ACTION_UP, downMs, upMs, cx, y);
+                    dispatchMotion(scroll, MotionEvent.ACTION_UP, downMs, upMs, cx, y);
                     event("tap.up", "scroll");
                     mainHandler.postDelayed(() -> {
                         if (!active || testPhase != 1)
                             return;
                         event("scroll.endY", scroll.getScrollY());
+                        CrashLog.i("PerfHarness", "fling " + name + " endY="
+                                + scroll.getScrollY());
                         uiSampling = false;
                         endScenario();
                         if (onDone != null)
@@ -1051,6 +1059,7 @@ public final class PerfHarness {
     private static void beginPhase2() {
         if (!active)
             return;
+        CrashLog.i("PerfHarness", "phase2 begin");
         testPhase = 2;
         if (Build.VERSION.SDK_INT < 26) {
             finishTest();
@@ -1101,9 +1110,10 @@ public final class PerfHarness {
         }
         beginScenario("shot_row_ripple");
         uiSampling = true;
-        final float[] pt = centerIn(activityDecor, row);
+        final float x = row.getWidth() * 0.5f;
+        final float y = row.getHeight() * 0.5f;
         final long downMs = SystemClock.uptimeMillis();
-        dispatchMotion(activityDecor, MotionEvent.ACTION_DOWN, downMs, downMs, pt[0], pt[1]);
+        dispatchMotion(row, MotionEvent.ACTION_DOWN, downMs, downMs, x, y);
         event("tap.down", "ripple");
         mainHandler.postDelayed(() -> {
             if (!active || testPhase != 2)
@@ -1112,8 +1122,8 @@ public final class PerfHarness {
             mainHandler.postDelayed(() -> {
                 if (!active || testPhase != 2)
                     return;
-                dispatchMotion(activityDecor, MotionEvent.ACTION_CANCEL,
-                        downMs, SystemClock.uptimeMillis(), pt[0], pt[1]);
+                dispatchMotion(row, MotionEvent.ACTION_CANCEL,
+                        downMs, SystemClock.uptimeMillis(), x, y);
                 event("tap.cancel", "ripple");
                 mainHandler.postDelayed(() -> {
                     if (!active || testPhase != 2)
@@ -1166,16 +1176,16 @@ public final class PerfHarness {
     private static void phase2DialogRipple() {
         if (!active || testPhase != 2)
             return;
-        if (activeDialog == null || dialogDecor == null || dialogRows == null
-                || dialogRows.isEmpty()) {
+        if (activeDialog == null || dialogRows == null || dialogRows.isEmpty()) {
             phase2CloseDialog();
             return;
         }
         OptionRow row = dialogRows.size() > 1 ? dialogRows.get(1) : dialogRows.get(0);
         beginScenario("shot_dialog_ripple");
-        final float[] pt = centerIn(dialogDecor, row);
+        final float x = row.getWidth() * 0.5f;
+        final float y = row.getHeight() * 0.5f;
         final long downMs = SystemClock.uptimeMillis();
-        dispatchMotion(dialogDecor, MotionEvent.ACTION_DOWN, downMs, downMs, pt[0], pt[1]);
+        dispatchMotion(row, MotionEvent.ACTION_DOWN, downMs, downMs, x, y);
         event("tap.down", "dialog ripple");
         mainHandler.postDelayed(() -> {
             if (!active || testPhase != 2 || activeDialog == null)
@@ -1184,8 +1194,8 @@ public final class PerfHarness {
             mainHandler.postDelayed(() -> {
                 if (!active || testPhase != 2 || activeDialog == null)
                     return;
-                dispatchMotion(dialogDecor, MotionEvent.ACTION_CANCEL,
-                        downMs, SystemClock.uptimeMillis(), pt[0], pt[1]);
+                dispatchMotion(row, MotionEvent.ACTION_CANCEL,
+                        downMs, SystemClock.uptimeMillis(), x, y);
                 event("tap.cancel", "dialog ripple");
                 mainHandler.postDelayed(() -> {
                     if (!active || testPhase != 2)
@@ -1254,6 +1264,7 @@ public final class PerfHarness {
     private static void finishTest() {
         if (!active)
             return;
+        CrashLog.i("PerfHarness", "finish test");
         testPhase = 3;
         uiSampling = false;
         active = false;
@@ -1314,6 +1325,7 @@ public final class PerfHarness {
                 }
                 final boolean ok = wrote;
                 final String path = usedPath;
+                CrashLog.i("PerfHarness", "log write ok=" + ok + " path=" + path);
                 if (mainHandler != null) {
                     mainHandler.post(() -> {
                         if (activity != null && !activity.isFinishing()) {
