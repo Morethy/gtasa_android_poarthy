@@ -385,11 +385,20 @@ public final class PerfHarness {
                         .append(" ns=").append(ns)
                         .append(" scen=").append(scen)
                         .append(" total=").append(m.getMetric(FrameMetrics.TOTAL_DURATION))
+                        .append(" unknown=").append(m.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION))
                         .append(" input=").append(m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))
                         .append(" anim=").append(m.getMetric(FrameMetrics.ANIMATION_DURATION))
                         .append(" layout=").append(m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))
                         .append(" draw=").append(m.getMetric(FrameMetrics.DRAW_DURATION))
+                        .append(" sync=").append(m.getMetric(FrameMetrics.SYNC_DURATION))
+                        .append(" cmd=").append(m.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION))
                         .append(" swap=").append(m.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION))
+                        .append(" gpu=").append(Build.VERSION.SDK_INT >= 31
+                                ? m.getMetric(FrameMetrics.GPU_DURATION) : 0L)
+                        .append(" vsync=").append(Build.VERSION.SDK_INT >= 26
+                                ? m.getMetric(FrameMetrics.VSYNC_TIMESTAMP) : 0L)
+                        .append(" intended=").append(Build.VERSION.SDK_INT >= 26
+                                ? m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) : 0L)
                         .append(" first=").append(m.getMetric(FrameMetrics.FIRST_DRAW_FRAME))
                         .append(" drop=").append(dropCountSinceLastInvocation)
                         .append('\n');
@@ -1021,6 +1030,20 @@ public final class PerfHarness {
         if (!active || testPhase != 1)
             return;
         startFling("dialog_scroll_up", false,
+                () -> mainHandler.postDelayed(PerfHarness::startFlingDown2, 100L));
+    }
+
+    private static void startFlingDown2() {
+        if (!active || testPhase != 1)
+            return;
+        startFling("dialog_scroll_down_2", true,
+                () -> mainHandler.postDelayed(PerfHarness::startFlingUp2, 100L));
+    }
+
+    private static void startFlingUp2() {
+        if (!active || testPhase != 1)
+            return;
+        startFling("dialog_scroll_up_2", false,
                 () -> mainHandler.postDelayed(PerfHarness::startDialogClose, 100L));
     }
 
