@@ -361,15 +361,11 @@ public final class PerfHarness {
                                                 int dropCountSinceLastInvocation) {
                 StringBuilder sb = new StringBuilder(190);
                 sb.append("FRAME ").append(source)
-                        .append(" intended=").append(m.getMetric(FrameMetrics.INTENDED_VSYNC))
-                        .append(" vsync=").append(m.getMetric(FrameMetrics.VSYNC))
                         .append(" total=").append(m.getMetric(FrameMetrics.TOTAL_DURATION))
                         .append(" input=").append(m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))
                         .append(" anim=").append(m.getMetric(FrameMetrics.ANIMATION_DURATION))
                         .append(" layout=").append(m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))
                         .append(" draw=").append(m.getMetric(FrameMetrics.DRAW_DURATION))
-                        .append(" sync=").append(m.getMetric(FrameMetrics.SYNC_QUEUE_DURATION))
-                        .append(" cmd=").append(m.getMetric(FrameMetrics.COMMAND_EXECUTION_DURATION))
                         .append(" swap=").append(m.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION))
                         .append(" first=").append(m.getMetric(FrameMetrics.FIRST_DRAW_FRAME))
                         .append(" drop=").append(dropCountSinceLastInvocation)
