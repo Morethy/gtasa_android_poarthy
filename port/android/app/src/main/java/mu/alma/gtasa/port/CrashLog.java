@@ -15,21 +15,37 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 public final class CrashLog {
     private static final String LOG_NAME = "poarthy_crash.log";
+    private static final int MAX_PENDING = 8192;
     private static final Object LOCK = new Object();
+    private static final Object QUEUE_LOCK = new Object();
+    private static final Object WRITE_LOCK = new Object();
+    private static final ArrayDeque<String> PENDING = new ArrayDeque<String>();
+    private static final ThreadLocal<SimpleDateFormat> STAMP_FORMAT =
+            new ThreadLocal<SimpleDateFormat>() {
+                @Override
+                protected SimpleDateFormat initialValue() {
+                    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
+                }
+            };
 
     private static Context appContext;
     private static File primaryFile;
     private static File fallbackFile;
+    private static Thread writerThread;
     private static Thread.UncaughtExceptionHandler previousHandler;
     private static boolean installed;
     private static boolean crashLogged;
+    private static boolean crashFlushed;
 
     private CrashLog() {
     }
@@ -58,16 +74,88 @@ public final class CrashLog {
             fallbackFile = fallbackDir != null ? new File(fallbackDir, LOG_NAME) : null;
             previousHandler = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler(new UncaughtHandler());
-            writeText(buildHeader());
+            enqueue(buildHeader());
+            if (writerThread == null) {
+                writerThread = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        writerLoop();
+                    }
+                }, "PoarthyLog");
+                writerThread.setDaemon(true);
+                writerThread.start();
+            }
         }
     }
 
     public static void i(String tag, String message) {
         String line = stamp() + " I/" + tag + ": " + (message == null ? "null" : message) + "\n";
-        writeText(line);
+        enqueue(line);
         try {
             Log.i("PoarthyLog", tag + ": " + message);
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static void enqueue(String line) {
+        if (line == null)
+            return;
+        synchronized (QUEUE_LOCK) {
+            if (crashFlushed)
+                return;
+            while (PENDING.size() >= MAX_PENDING)
+                PENDING.removeFirst();
+            PENDING.addLast(line);
+            QUEUE_LOCK.notifyAll();
+        }
+    }
+
+    private static void writerLoop() {
+        while (true) {
+            synchronized (QUEUE_LOCK) {
+                while (PENDING.isEmpty() && !crashFlushed) {
+                    try {
+                        QUEUE_LOCK.wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                if (crashFlushed)
+                    return;
+            }
+            synchronized (WRITE_LOCK) {
+                if (crashFlushed)
+                    return;
+                List<String> batch = new ArrayList<String>(256);
+                synchronized (QUEUE_LOCK) {
+                    if (crashFlushed)
+                        return;
+                    while (!PENDING.isEmpty() && batch.size() < 512)
+                        batch.add(PENDING.removeFirst());
+                }
+                if (batch.isEmpty())
+                    continue;
+                StringBuilder out = new StringBuilder(16384);
+                for (int i = 0; i < batch.size(); i++)
+                    out.append(batch.get(i));
+                writeTextLocked(out.toString(), false);
+            }
+        }
+    }
+
+    private static void writeCrashReport(String report) {
+        synchronized (WRITE_LOCK) {
+            String text;
+            synchronized (QUEUE_LOCK) {
+                crashFlushed = true;
+                QUEUE_LOCK.notifyAll();
+                StringBuilder out = new StringBuilder(report.length() + 4096);
+                while (!PENDING.isEmpty())
+                    out.append(PENDING.removeFirst());
+                out.append(report);
+                text = out.toString();
+            }
+            writeTextLocked(text, true);
         }
     }
 
@@ -81,7 +169,7 @@ public final class CrashLog {
             }
             if (first) {
                 try {
-                    writeText(buildCrashReport(thread, error));
+                    writeCrashReport(buildCrashReport(thread, error));
                 } catch (Throwable ignored) {
                 }
             }
@@ -209,15 +297,13 @@ public final class CrashLog {
         return sb.toString();
     }
 
-    private static void writeText(String text) {
-        synchronized (LOCK) {
-            writeFile(primaryFile, text);
-            if (fallbackFile != null && !fallbackFile.equals(primaryFile))
-                writeFile(fallbackFile, text);
-        }
+    private static void writeTextLocked(String text, boolean sync) {
+        writeFile(primaryFile, text, sync);
+        if (fallbackFile != null && !fallbackFile.equals(primaryFile))
+            writeFile(fallbackFile, text, sync);
     }
 
-    private static boolean writeFile(File file, String text) {
+    private static boolean writeFile(File file, String text, boolean sync) {
         if (file == null || text == null)
             return false;
         try {
@@ -227,7 +313,8 @@ public final class CrashLog {
             try (FileOutputStream out = new FileOutputStream(file, true)) {
                 out.write(text.getBytes(StandardCharsets.UTF_8));
                 out.flush();
-                out.getFD().sync();
+                if (sync)
+                    out.getFD().sync();
                 return true;
             }
         } catch (Throwable ignored) {
@@ -236,6 +323,6 @@ public final class CrashLog {
     }
 
     private static String stamp() {
-        return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(new Date());
+        return STAMP_FORMAT.get().format(new Date());
     }
 }

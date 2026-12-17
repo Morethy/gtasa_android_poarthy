@@ -121,6 +121,7 @@ public class GateActivity extends Activity {
     private FrameLayout rightHost;
     private View leftContent;
     private View rightContent;
+    private int contentGeneration;
     private PlayButton playButton;
     private LauncherToast toast;
 
@@ -414,6 +415,16 @@ public class GateActivity extends Activity {
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
             Ui.hideSystemBars(getWindow());
+            if (resolutionRow != null) {
+                resolutionRow.setPressed(false);
+                resolutionRow.clearFocus();
+                resolutionRow.invalidate();
+                resolutionRow.postInvalidateOnAnimation();
+            }
+            if (rootFrame != null) {
+                rootFrame.invalidate();
+                rootFrame.postInvalidateOnAnimation();
+            }
             PerfHarness.onDialogDismissed(dialog);
         });
         PerfHarness.event("dialog.show.call");
@@ -531,14 +542,13 @@ public class GateActivity extends Activity {
         PerfHarness.event("installTab.rightBuilt", tab);
         CrashLog.i("GateActivity", "right content built " + tab);
         PerfHarness.event("installTab.attach.start");
+        final int generation = ++contentGeneration;
         if (animate) {
-            replaceContent(leftHost, leftContent, newLeft);
-            replaceContent(rightHost, rightContent, newRight);
+            transitionContent(leftHost, newLeft, tab, generation);
+            transitionContent(rightHost, newRight, tab, generation);
         } else {
-            leftHost.removeAllViews();
-            rightHost.removeAllViews();
-            leftHost.addView(newLeft, fill());
-            rightHost.addView(newRight, fill());
+            replaceContentImmediately(leftHost, newLeft);
+            replaceContentImmediately(rightHost, newRight);
         }
         PerfHarness.event("installTab.attach.end");
         leftContent = newLeft;
@@ -636,16 +646,52 @@ public class GateActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    private void replaceContent(final FrameLayout host, final View oldView, View newView) {
+    private void replaceContentImmediately(FrameLayout host, View newView) {
+        for (int i = 0; i < host.getChildCount(); i++)
+            host.getChildAt(i).animate().cancel();
+        host.removeAllViews();
+        newView.setAlpha(1f);
+        host.addView(newView, fill());
+    }
+
+    private void transitionContent(final FrameLayout host, final View newView, final int tab,
+                                   final int generation) {
+        View oldView = host.getChildCount() > 0 ? host.getChildAt(0) : null;
+        for (int i = host.getChildCount() - 1; i >= 1; i--) {
+            View extra = host.getChildAt(i);
+            extra.animate().cancel();
+            host.removeViewAt(i);
+        }
         if (oldView == null) {
+            newView.setAlpha(1f);
             host.addView(newView, fill());
+            PerfHarness.event("tab.content.swap", tab);
+            PerfHarness.event("tab.content.full", tab);
             return;
         }
-        newView.setAlpha(0f);
-        host.addView(newView, fill());
-        newView.animate().alpha(1f).setDuration(150L).start();
-        oldView.animate().alpha(0f).setDuration(150L)
-                .withEndAction(() -> host.removeView(oldView)).start();
+        oldView.animate().cancel();
+        final float startAlpha = Math.max(0.05f, oldView.getAlpha());
+        oldView.setAlpha(startAlpha);
+        oldView.animate().alpha(0f).setDuration(20L).withEndAction(new Runnable() {
+            @Override
+            public void run() {
+                if (generation != contentGeneration)
+                    return;
+                host.removeView(oldView);
+                newView.setAlpha(0f);
+                host.addView(newView, fill());
+                PerfHarness.event("tab.content.swap", tab);
+                newView.animate().alpha(1f).setDuration(52L).withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (generation != contentGeneration)
+                            return;
+                        newView.setAlpha(1f);
+                        PerfHarness.event("tab.content.full", tab);
+                    }
+                }).start();
+            }
+        }).start();
     }
 
     private LinearLayout newColumnContent() {

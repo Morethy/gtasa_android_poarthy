@@ -138,8 +138,11 @@ public abstract class PressView extends View {
         if (action == MotionEvent.ACTION_DOWN && isClickable() && isEnabled())
             startRipple(event.getX(), event.getY());
         boolean handled = super.onTouchEvent(event);
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (isPressed())
+                setPressed(false);
             invalidate();
+        }
         return handled;
     }
 

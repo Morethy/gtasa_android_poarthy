@@ -252,13 +252,13 @@ public final class LauncherDialog {
             int right;
             int bottom;
             if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
-                                | WindowInsets.Type.ime());
-                left = bars.left;
-                top = bars.top;
-                right = bars.right;
-                bottom = bars.bottom;
+                android.graphics.Insets cutout = insets.getInsets(
+                        WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                left = Math.max(cutout.left, ime.left);
+                top = cutout.top;
+                right = Math.max(cutout.right, ime.right);
+                bottom = Math.max(cutout.bottom, ime.bottom);
             } else {
                 left = insets.getSystemWindowInsetLeft();
                 top = insets.getSystemWindowInsetTop();
@@ -291,15 +291,13 @@ public final class LauncherDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dialog = d;
         if (window != null) {
+            Ui.hideSystemBars(window);
             d.setOnShowListener(shown -> {
                 Ui.hideSystemBars(window);
                 root.requestApplyInsets();
-                root.post(() -> {
-                    if (dialog == d)
-                        Ui.hideSystemBars(window);
-                });
             });
         }
+        root.requestApplyInsets();
         PerfHarness.event("dialog.window.show.start");
         d.show();
         PerfHarness.event("dialog.window.show.end");

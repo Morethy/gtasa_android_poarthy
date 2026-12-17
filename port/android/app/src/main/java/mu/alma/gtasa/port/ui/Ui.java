@@ -78,20 +78,25 @@ public final class Ui {
     public static void init(Context context) {
         if (context == null)
             return;
-        CrashLog.i("Ui", "init start");
         Context app = context.getApplicationContext();
         if (app == null)
             app = context;
         DisplayMetrics metrics = app.getResources().getDisplayMetrics();
-        density = metrics.density;
-        scaledDensity = metrics.scaledDensity;
-        compact = Math.round(metrics.heightPixels / metrics.density) < 420;
+        boolean first = SANS_REGULAR == null;
+        float newDensity = metrics.density;
+        float newScaledDensity = metrics.scaledDensity;
+        boolean newCompact = Math.round(metrics.heightPixels / newDensity) < 420;
+        if (!first && newDensity == density && newScaledDensity == scaledDensity
+                && newCompact == compact)
+            return;
+        density = newDensity;
+        scaledDensity = newScaledDensity;
+        compact = newCompact;
+        if (!first)
+            return;
+        CrashLog.i("Ui", "init start");
         CrashLog.i("Ui", "metrics=" + metrics.widthPixels + "x" + metrics.heightPixels
                 + " density=" + density + " scaled=" + scaledDensity + " compact=" + compact);
-        if (SANS_REGULAR != null) {
-            CrashLog.i("Ui", "fonts already loaded");
-            return;
-        }
         AssetManager assets = app.getAssets();
         SANS_REGULAR = load(assets, "fonts/inter_regular.ttf");
         SANS_MEDIUM = load(assets, "fonts/inter_medium.ttf");
@@ -109,6 +114,7 @@ public final class Ui {
             return;
         if (Build.VERSION.SDK_INT >= 30)
             window.setDecorFitsSystemWindows(false);
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 29) {
@@ -130,24 +136,25 @@ public final class Ui {
                 + " window=" + (window != null));
         if (window == null)
             return;
+        int legacyFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = window.getDecorView().getWindowInsetsController();
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null)
+                controller = window.getDecorView().getWindowInsetsController();
             CrashLog.i("SystemBars", "controller=" + (controller != null ? "ok" : "null"));
             if (controller != null) {
                 controller.setSystemBarsBehavior(
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
             }
-        } else {
-            window.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
+        window.getDecorView().setSystemUiVisibility(legacyFlags);
         CrashLog.i("SystemBars", "hideSystemBars done");
     }
 
