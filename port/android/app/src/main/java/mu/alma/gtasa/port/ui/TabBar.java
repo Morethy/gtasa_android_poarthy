@@ -3,7 +3,6 @@ package mu.alma.gtasa.port.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -42,10 +41,6 @@ public final class TabBar extends ViewGroup {
 
     public void setOnTabSelectedListener(OnTabSelectedListener listener) {
         this.listener = listener;
-    }
-
-    public int getSelectedIndex() {
-        return selectedIndex;
     }
 
     public void selectTab(int index, boolean notify) {

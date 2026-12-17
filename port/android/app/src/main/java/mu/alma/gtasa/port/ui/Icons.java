@@ -8,9 +8,8 @@ import android.graphics.Path;
 /** Outline glyphs drawn from 24-unit paths so icons match the concept art across devices. */
 public final class Icons {
     public enum Icon {
-        FOLDER, SEARCH, REFRESH, DOWNLOAD, UPLOAD, PLUS, COPY, CHECK, CROSS, WARNING, CHEVRON,
-        MONITOR, FULLSCREEN, GAUGE, VOLUME, GAMEPAD, SLIDERS, CHAT, FILE_TEXT, TARGET,
-        ARROWS_H, ARROWS_V, PLAY
+        FOLDER, SEARCH, REFRESH, DOWNLOAD, UPLOAD, PLUS, CHECK, CROSS, WARNING, CHEVRON, CHAT,
+        FILE_TEXT, PLAY
     }
 
     private static final Path[] PATHS = new Path[Icon.values().length];
@@ -112,16 +111,6 @@ public final class Icons {
         set(Icon.PLUS, p);
 
         p = path();
-        p.addRoundRect(8.5f, 8.5f, 20.5f, 20.5f, 2.2f, 2.2f, Path.Direction.CW);
-        p.moveTo(8f, 4.5f);
-        p.lineTo(4.8f, 4.5f);
-        p.quadTo(3f, 4.5f, 3f, 6.3f);
-        p.lineTo(3f, 14.2f);
-        p.quadTo(3f, 16f, 4.8f, 16f);
-        p.lineTo(8f, 16f);
-        set(Icon.COPY, p);
-
-        p = path();
         p.moveTo(4.5f, 12.5f);
         p.lineTo(9.5f, 17.5f);
         p.lineTo(19.5f, 7f);
@@ -148,71 +137,6 @@ public final class Icons {
         set(Icon.CHEVRON, p);
 
         p = path();
-        p.addRoundRect(3f, 4f, 21f, 16f, 2f, 2f, Path.Direction.CW);
-        line(p, 8f, 20.5f, 16f, 20.5f);
-        line(p, 12f, 16f, 12f, 20.5f);
-        set(Icon.MONITOR, p);
-
-        p = path();
-        p.moveTo(4f, 9f);
-        p.lineTo(4f, 5.5f);
-        p.quadTo(4f, 4f, 5.5f, 4f);
-        p.lineTo(9f, 4f);
-        p.moveTo(15f, 4f);
-        p.lineTo(18.5f, 4f);
-        p.quadTo(20f, 4f, 20f, 5.5f);
-        p.lineTo(20f, 9f);
-        p.moveTo(4f, 15f);
-        p.lineTo(4f, 18.5f);
-        p.quadTo(4f, 20f, 5.5f, 20f);
-        p.lineTo(9f, 20f);
-        p.moveTo(15f, 20f);
-        p.lineTo(18.5f, 20f);
-        p.quadTo(20f, 20f, 20f, 18.5f);
-        p.lineTo(20f, 15f);
-        set(Icon.FULLSCREEN, p);
-
-        p = path();
-        arc(p, 12f, 14f, 8.8f, 180f, 180f);
-        line(p, 12f, 14f, 16.4f, 9.6f);
-        p.addCircle(12f, 14f, 1f, Path.Direction.CW);
-        set(Icon.GAUGE, p);
-
-        p = path();
-        p.moveTo(11f, 5f);
-        p.lineTo(6.5f, 9f);
-        p.lineTo(3.5f, 9f);
-        p.lineTo(3.5f, 15f);
-        p.lineTo(6.5f, 15f);
-        p.lineTo(11f, 19f);
-        p.close();
-        p.moveTo(15.5f, 8.5f);
-        p.quadTo(18f, 12f, 15.5f, 15.5f);
-        p.moveTo(18.5f, 5.5f);
-        p.quadTo(22.5f, 12f, 18.5f, 18.5f);
-        set(Icon.VOLUME, p);
-
-        p = path();
-        p.addRoundRect(2.5f, 7f, 21.5f, 17.5f, 4f, 4f, Path.Direction.CW);
-        line(p, 7.2f, 12.2f, 11.4f, 12.2f);
-        line(p, 9.3f, 10.1f, 9.3f, 14.3f);
-        p.addCircle(15.4f, 11f, 0.9f, Path.Direction.CW);
-        p.addCircle(17.6f, 13.4f, 0.9f, Path.Direction.CW);
-        set(Icon.GAMEPAD, p);
-
-        p = path();
-        line(p, 3f, 6.5f, 7f, 6.5f);
-        line(p, 11f, 6.5f, 21f, 6.5f);
-        p.addCircle(9f, 6.5f, 2f, Path.Direction.CW);
-        line(p, 3f, 12f, 14f, 12f);
-        line(p, 18f, 12f, 21f, 12f);
-        p.addCircle(16f, 12f, 2f, Path.Direction.CW);
-        line(p, 3f, 17.5f, 8f, 17.5f);
-        line(p, 12f, 17.5f, 21f, 17.5f);
-        p.addCircle(10f, 17.5f, 2f, Path.Direction.CW);
-        set(Icon.SLIDERS, p);
-
-        p = path();
         p.addRoundRect(3f, 4f, 21f, 16.5f, 4f, 4f, Path.Direction.CW);
         p.moveTo(8.5f, 16.5f);
         p.lineTo(6.5f, 20.5f);
@@ -237,35 +161,6 @@ public final class Icons {
         line(p, 8.5f, 12.5f, 15.5f, 12.5f);
         line(p, 8.5f, 16f, 13.5f, 16f);
         set(Icon.FILE_TEXT, p);
-
-        p = path();
-        p.addCircle(12f, 12f, 7.5f, Path.Direction.CW);
-        p.addCircle(12f, 12f, 2.4f, Path.Direction.CW);
-        line(p, 12f, 2f, 12f, 4.5f);
-        line(p, 12f, 19.5f, 12f, 22f);
-        line(p, 2f, 12f, 4.5f, 12f);
-        line(p, 19.5f, 12f, 22f, 12f);
-        set(Icon.TARGET, p);
-
-        p = path();
-        line(p, 4f, 12f, 20f, 12f);
-        p.moveTo(8f, 8f);
-        p.lineTo(4f, 12f);
-        p.lineTo(8f, 16f);
-        p.moveTo(16f, 8f);
-        p.lineTo(20f, 12f);
-        p.lineTo(16f, 16f);
-        set(Icon.ARROWS_H, p);
-
-        p = path();
-        line(p, 12f, 4f, 12f, 20f);
-        p.moveTo(8f, 8f);
-        p.lineTo(12f, 4f);
-        p.lineTo(16f, 8f);
-        p.moveTo(8f, 16f);
-        p.lineTo(12f, 20f);
-        p.lineTo(16f, 16f);
-        set(Icon.ARROWS_V, p);
 
         p = path();
         p.moveTo(5f, 3.2f);

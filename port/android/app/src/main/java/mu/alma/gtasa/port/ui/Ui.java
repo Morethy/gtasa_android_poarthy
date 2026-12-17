@@ -7,8 +7,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 
 /** Shared tokens, typefaces and small drawing helpers for the launcher UI. */
 public final class Ui {
@@ -17,26 +23,23 @@ public final class Ui {
     public static final int TAB_ACTIVE = 0xFFFAF6F0;
     public static final int TAB_PRESSED = 0xEB302A26;
     public static final int TAB_HOVER = 0xF226211D;
-    public static final int BADGE_SURFACE = 0xC7181513;
     public static final int INPUT_SURFACE = 0xA60E0B09;
     public static final int DIALOG_SURFACE = 0xFF161210;
     public static final int ACCENT = 0xFFF29152;
     public static final int ACCENT_PRESSED = 0xFFDC7D40;
     public static final int ACCENT_HEADER = 0xFFF09154;
     public static final int TEXT_PRIMARY = 0xFFF5F0EB;
-    public static final int TEXT_TITLE = 0xFFFAF7F4;
     public static final int TEXT_ON_LIGHT = 0xFF120E0C;
     public static final int TEXT_SECONDARY = 0xFFD9D2CB;
     public static final int TEXT_MUTED = 0xFFA39A92;
     public static final int TEXT_MONO = 0xFFEAE4DE;
-    public static final int TEXT_BADGE = 0xFFD1C9C2;
     public static final int TEXT_TAB_INACTIVE = 0xFFF2ECE6;
     public static final int TEXT_CHECK = 0xFFE8E2DC;
     public static final int TEXT_FOOTNOTE = 0xFFA59B93;
     public static final int ICON_PRIMARY = 0xFFEAE4DE;
     public static final int ICON_CHEVRON = 0xFFB8AEA6;
     public static final int BORDER_SUBTLE = 0x24FFFFFF;
-    public static final int BORDER_BADGE = 0x29FFFFFF;
+    public static final int BORDER_CONTROL = 0x29FFFFFF;
     public static final int DIVIDER = 0x1AFFFFFF;
     public static final int STATE_HOVER = 0x0FFFF0E1;
     public static final int STATE_PRESSED = 0x1CFFF0E1;
@@ -60,7 +63,6 @@ public final class Ui {
     public static Typeface SANS_MEDIUM;
     public static Typeface SANS_SEMIBOLD;
     public static Typeface SANS_BOLD;
-    public static Typeface SANS_EXTRABOLD;
     public static Typeface MONO_REGULAR;
     public static Typeface MONO_MEDIUM;
 
@@ -88,9 +90,51 @@ public final class Ui {
         SANS_MEDIUM = load(assets, "fonts/inter_medium.ttf");
         SANS_SEMIBOLD = load(assets, "fonts/inter_semibold.ttf");
         SANS_BOLD = load(assets, "fonts/inter_bold.ttf");
-        SANS_EXTRABOLD = load(assets, "fonts/inter_extrabold.ttf");
         MONO_REGULAR = load(assets, "fonts/jetbrains_mono_regular.ttf");
         MONO_MEDIUM = load(assets, "fonts/jetbrains_mono_medium.ttf");
+    }
+
+    public static void configureFullscreenWindow(Window window) {
+        if (window == null)
+            return;
+        if (Build.VERSION.SDK_INT >= 30)
+            window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+        hideSystemBars(window);
+    }
+
+    public static void hideSystemBars(Window window) {
+        if (window == null)
+            return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            }
+        } else {
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
     }
 
     private static Typeface load(AssetManager assets, String path) {
@@ -119,10 +163,6 @@ public final class Ui {
 
     public static float rowHeight() {
         return dp(rowHeightDp());
-    }
-
-    public static float tabHeight() {
-        return dp(48f);
     }
 
     public static float playHeight() {
@@ -235,10 +275,5 @@ public final class Ui {
                                  float spacingEm) {
         float width = measureSpaced(paint, text, spacingEm);
         drawSpaced(canvas, text, right - width, baselineForCenter(cy, paint), paint, spacingEm);
-    }
-
-    public static void drawLeft(Canvas canvas, String text, float left, float cy, Paint paint,
-                                float spacingEm) {
-        drawSpaced(canvas, text, left, baselineForCenter(cy, paint), paint, spacingEm);
     }
 }

@@ -20,7 +20,6 @@ public final class LauncherButton extends PressView {
     private final float padH;
     private String label = "";
     private String drawnLabel = "";
-    private Icons.Icon icon;
     private int style = STYLE_SECONDARY;
 
     public LauncherButton(Context context) {
@@ -35,12 +34,6 @@ public final class LauncherButton extends PressView {
         this.label = label == null ? "" : label;
         setContentDescription(this.label);
         recompute();
-        requestLayout();
-        invalidate();
-    }
-
-    public void setIcon(Icons.Icon icon) {
-        this.icon = icon;
         requestLayout();
         invalidate();
     }
@@ -60,8 +53,7 @@ public final class LauncherButton extends PressView {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         float textWidth = Ui.measureSpaced(textPaint, label, 0.005f);
-        float iconExtra = icon == null ? 0f : Ui.dp(20f) + Ui.dp(8f);
-        int desiredWidth = (int) Math.ceil(textWidth + iconExtra + padH * 2f);
+        int desiredWidth = (int) Math.ceil(textWidth + padH * 2f);
         int desiredHeight = Ui.dpi(48f);
         setMeasuredDimension(resolveSize(desiredWidth, widthMeasureSpec),
                 resolveSize(desiredHeight, heightMeasureSpec));
@@ -75,8 +67,7 @@ public final class LauncherButton extends PressView {
     }
 
     private void recompute() {
-        float iconExtra = icon == null ? 0f : Ui.dp(20f) + Ui.dp(8f);
-        float maxWidth = getWidth() - padH * 2f - iconExtra;
+        float maxWidth = getWidth() - padH * 2f;
         if (maxWidth <= 0f) {
             drawnLabel = label;
             return;
@@ -114,7 +105,7 @@ public final class LauncherButton extends PressView {
             fg = Ui.TEXT_SECONDARY;
         } else {
             fill = isPressed() ? 0xFF27221E : 0xFF1C1917;
-            border = Ui.BORDER_BADGE;
+            border = Ui.BORDER_CONTROL;
             fg = Ui.TEXT_PRIMARY;
         }
         fillPaint.setColor(fill);
@@ -126,15 +117,8 @@ public final class LauncherButton extends PressView {
 
         textPaint.setColor(fg);
         float textWidth = Ui.measureSpaced(textPaint, drawnLabel, 0.005f);
-        float iconSize = Ui.dp(20f);
-        float iconGap = Ui.dp(8f);
-        float total = (icon == null ? 0f : iconSize + iconGap) + textWidth;
-        float startX = (w - total) * 0.5f;
+        float startX = (w - textWidth) * 0.5f;
         float cy = h * 0.5f;
-        if (icon != null) {
-            Icons.draw(canvas, icon, startX + iconSize * 0.5f, cy, iconSize, fg, 1.8f);
-            startX += iconSize + iconGap;
-        }
         Ui.drawSpaced(canvas, drawnLabel, startX, Ui.baselineForCenter(cy, textPaint), textPaint,
                 0.005f);
         boolean overlay = enabled && !primary && !destructive;

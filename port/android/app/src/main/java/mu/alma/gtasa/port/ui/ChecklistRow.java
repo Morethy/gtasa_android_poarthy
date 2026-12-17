@@ -41,10 +41,6 @@ public final class ChecklistRow extends PressView {
         invalidate();
     }
 
-    public void setState(int state) {
-        setState(state, null);
-    }
-
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int desiredWidth = Ui.dpi(240f);

@@ -19,12 +19,13 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Custom warm-dark dialog with an edge-to-edge scrim, scrollable body and weighted actions. */
+/** Custom warm-dark dialog with an edge-to-edge scrim, bounded scroll body and fixed actions. */
 public final class LauncherDialog {
     private static final int SCRIM = 0xB8050403;
 
@@ -38,10 +39,7 @@ public final class LauncherDialog {
     private boolean showKeyboard;
 
     private Dialog dialog;
-    private MaxHeightScrollView scroll;
-    private boolean hasActions;
-    private int insetTop;
-    private int insetBottom;
+    private ScrollView scroll;
 
     private static final class Action {
         final String label;
@@ -113,7 +111,7 @@ public final class LauncherDialog {
 
     private void build() {
         final Dialog d = new Dialog(context, android.R.style.Theme_Translucent_NoTitleBar);
-        Window window = d.getWindow();
+        final Window window = d.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -125,18 +123,11 @@ public final class LauncherDialog {
             lp.dimAmount = 0f;
             window.setAttributes(lp);
             window.setWindowAnimations(0);
-            if (Build.VERSION.SDK_INT >= 30) {
-                window.setDecorFitsSystemWindows(false);
-            } else {
-                window.getDecorView().setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-            }
             window.setSoftInputMode(showKeyboard
                     ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            Ui.configureFullscreenWindow(window);
         }
 
         final FrameLayout root = new FrameLayout(context);
@@ -151,21 +142,22 @@ public final class LauncherDialog {
         root.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        final float base = Ui.dp(20f);
         final PanelHost host = new PanelHost(context);
+        host.setPadding(Math.round(base), Math.round(base), Math.round(base), Math.round(base));
         root.addView(host, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
+        final PanelLayout panel = new PanelLayout(context);
         int pad = Ui.dpi(24f);
         panel.setPadding(pad, pad, pad, pad);
         panel.setBackground(Ui.rounded(Ui.DIALOG_SURFACE, Ui.BORDER_SUBTLE, 12f, 1f));
         panel.setElevation(0f);
-        panel.setClipToPadding(false);
-        panel.setClipChildren(false);
+        panel.setClipToPadding(true);
+        panel.setClipChildren(true);
 
-        boolean hasTitle = title != null && !title.isEmpty();
-        if (hasTitle) {
+        View header = null;
+        if (title != null && !title.isEmpty()) {
             TextView titleView = new TextView(context);
             titleView.setText(title);
             titleView.setTextColor(Ui.TEXT_PRIMARY);
@@ -173,12 +165,12 @@ public final class LauncherDialog {
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(18f));
             titleView.setIncludeFontPadding(false);
             titleView.setLetterSpacing(0.005f);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tp.bottomMargin = Ui.dpi(12f);
-            panel.addView(titleView, tp);
+            header = titleView;
+            panel.addView(titleView, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
+        scroll = null;
         boolean hasMessage = message != null && !message.isEmpty();
         if (hasMessage || content != null) {
             LinearLayout body = new LinearLayout(context);
@@ -201,16 +193,22 @@ public final class LauncherDialog {
                     cp.topMargin = Ui.dpi(12f);
                 body.addView(content, cp);
             }
-            scroll = new MaxHeightScrollView(context);
-            scroll.setFocusable(false);
-            scroll.addView(body, new ViewGroup.LayoutParams(
+            ScrollView scroller = new ScrollView(context);
+            scroller.setFocusable(false);
+            scroller.setFillViewport(false);
+            scroller.setVerticalScrollBarEnabled(false);
+            scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            scroller.setClipToPadding(true);
+            scroller.setClipChildren(true);
+            scroller.addView(body, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            panel.addView(scroll, new LinearLayout.LayoutParams(
+            scroll = scroller;
+            panel.addView(scroller, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        hasActions = !actions.isEmpty();
-        if (hasActions) {
+        View footer = null;
+        if (!actions.isEmpty()) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < actions.size(); i++) {
@@ -229,18 +227,20 @@ public final class LauncherDialog {
                     bp.setMarginStart(Ui.dpi(8f));
                 row.addView(button, bp);
             }
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f));
-            rp.topMargin = Ui.dpi(20f);
-            panel.addView(row, rp);
+            footer = row;
+            panel.addView(row, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
         }
+        panel.setParts(header, scroll, footer, Ui.dpi(12f), Ui.dpi(20f));
 
         host.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final float base = Ui.dp(16f);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int left, top, right, bottom;
+            int left;
+            int top;
+            int right;
+            int bottom;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
@@ -264,16 +264,9 @@ public final class LauncherDialog {
                     }
                 }
             }
-            insetTop = top;
-            insetBottom = bottom;
-            host.setPadding(left + Math.round(base), top + Math.round(base),
-                    right + Math.round(base), bottom + Math.round(base));
-            updateScrollMax(v.getHeight(), top, bottom);
+            int margin = Math.round(base);
+            host.setPadding(left + margin, top + margin, right + margin, bottom + margin);
             return insets;
-        });
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t != ob - ot)
-                updateScrollMax(b - t, insetTop, insetBottom);
         });
 
         d.setOnDismissListener(dismissed -> {
@@ -287,11 +280,19 @@ public final class LauncherDialog {
         d.setContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dialog = d;
+        if (window != null) {
+            d.setOnShowListener(shown -> {
+                Ui.hideSystemBars(window);
+                root.requestApplyInsets();
+                root.post(() -> {
+                    if (dialog == d)
+                        Ui.hideSystemBars(window);
+                });
+            });
+        }
         d.show();
         root.requestApplyInsets();
 
-        if (window != null && Build.VERSION.SDK_INT >= 30)
-            window.setDecorFitsSystemWindows(false);
         if (focusView != null) {
             focusView.requestFocus();
             if (showKeyboard) {
@@ -312,21 +313,119 @@ public final class LauncherDialog {
         }
     }
 
-    private void updateScrollMax(int rootHeight, int top, int bottom) {
-        if (scroll == null)
-            return;
-        int height = rootHeight;
-        if (height <= 0)
-            height = context.getResources().getDisplayMetrics().heightPixels;
-        int base = Ui.dpi(16f) * 2;
-        int available = height - top - bottom - base;
-        int fixed = Ui.dpi(24f) * 2;
-        if (title != null && !title.isEmpty())
-            fixed += Ui.dpi(42f);
-        if (hasActions)
-            fixed += Ui.dpi(70f);
-        int max = Math.max(Ui.dpi(84f), available - fixed);
-        scroll.setMaxHeight(max);
+    private static final class PanelLayout extends ViewGroup {
+        private View header;
+        private View scroller;
+        private View footer;
+        private int headerGap;
+        private int footerGap;
+
+        PanelLayout(Context context) {
+            super(context);
+        }
+
+        void setParts(View header, View scroller, View footer, int headerGap, int footerGap) {
+            this.header = header;
+            this.scroller = scroller;
+            this.footer = footer;
+            this.headerGap = headerGap;
+            this.footerGap = footerGap;
+        }
+
+        @Override
+        protected LayoutParams generateDefaultLayoutParams() {
+            return new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+            int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+            int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+            int heightSize = MeasureSpec.getSize(heightMeasureSpec);
+            int innerWidth = Math.max(0,
+                    widthSize - getPaddingLeft() - getPaddingRight());
+            int widthSpec = MeasureSpec.makeMeasureSpec(innerWidth, MeasureSpec.EXACTLY);
+            int heightLimit = heightMode == MeasureSpec.UNSPECIFIED
+                    ? Integer.MAX_VALUE : heightSize;
+            int innerHeightLimit = Math.max(0,
+                    heightLimit - getPaddingTop() - getPaddingBottom());
+
+            int footerHeight = 0;
+            if (footer != null) {
+                footer.measure(widthSpec,
+                        MeasureSpec.makeMeasureSpec(Ui.dpi(48f), MeasureSpec.EXACTLY));
+                footerHeight = footer.getMeasuredHeight();
+            }
+            int gaps = 0;
+            if (header != null && (scroller != null || footer != null))
+                gaps += headerGap;
+            if (scroller != null && footer != null)
+                gaps += footerGap;
+
+            int headerHeight = 0;
+            if (header != null) {
+                int limit = Math.max(0, innerHeightLimit - footerHeight - gaps);
+                header.measure(widthSpec,
+                        MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+                headerHeight = header.getMeasuredHeight();
+            }
+
+            int maxScroll = Math.max(0, innerHeightLimit - headerHeight - footerHeight - gaps);
+            int scrollHeight = 0;
+            if (scroller != null) {
+                scroller.measure(widthSpec,
+                        MeasureSpec.makeMeasureSpec(maxScroll, MeasureSpec.AT_MOST));
+                scrollHeight = Math.min(scroller.getMeasuredHeight(), maxScroll);
+            }
+
+            int desiredHeight = getPaddingTop() + getPaddingBottom() + headerHeight
+                    + footerHeight + gaps + scrollHeight;
+            int measuredHeight;
+            if (heightMode == MeasureSpec.EXACTLY)
+                measuredHeight = heightSize;
+            else if (heightMode == MeasureSpec.AT_MOST)
+                measuredHeight = Math.min(desiredHeight, heightSize);
+            else
+                measuredHeight = desiredHeight;
+            int measuredWidth = widthMode == MeasureSpec.UNSPECIFIED
+                    ? innerWidth + getPaddingLeft() + getPaddingRight()
+                    : widthSize;
+            setMeasuredDimension(measuredWidth, measuredHeight);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int left = getPaddingLeft();
+            int right = (r - l) - getPaddingRight();
+            int top = getPaddingTop();
+            int bottom = (b - t) - getPaddingBottom();
+
+            if (header != null) {
+                int h = header.getMeasuredHeight();
+                header.layout(left, top, right, top + h);
+                top += h;
+                if (scroller != null || footer != null)
+                    top += headerGap;
+            }
+
+            int footerTop = bottom;
+            int footerHeight = 0;
+            if (footer != null) {
+                footerHeight = footer.getMeasuredHeight();
+                footerTop = Math.max(top, bottom - footerHeight);
+            }
+
+            if (scroller != null) {
+                int scrollBottom = footer != null ? footerTop - footerGap : bottom;
+                int maxHeight = Math.max(0, scrollBottom - top);
+                int h = Math.min(scroller.getMeasuredHeight(), maxHeight);
+                scroller.layout(left, top, right, top + h);
+            }
+
+            if (footer != null)
+                footer.layout(left, footerTop, right, footerTop + footerHeight);
+        }
     }
 
     private static final class PanelHost extends FrameLayout {

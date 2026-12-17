@@ -43,10 +43,6 @@ public final class LauncherToast extends TextView {
         setVisibility(View.GONE);
     }
 
-    public void show(String message) {
-        show(message, false);
-    }
-
     public void show(String message, boolean longDuration) {
         if (message == null || message.isEmpty())
             return;
@@ -65,13 +61,6 @@ public final class LauncherToast extends TextView {
         }
         handler.postDelayed(hideRunnable, longDuration ? 3600L : 2300L);
         announceForAccessibility(message);
-    }
-
-    public void hideNow() {
-        handler.removeCallbacks(hideRunnable);
-        animate().cancel();
-        setVisibility(View.GONE);
-        setAlpha(0f);
     }
 
     private void hide() {

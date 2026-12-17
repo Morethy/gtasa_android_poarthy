@@ -30,13 +30,6 @@ public final class OptionRow extends PressView {
         setContentDescription(this.label);
     }
 
-    public void setLabel(String label) {
-        this.label = label == null ? "" : label;
-        setContentDescription(this.label);
-        recompute();
-        invalidate();
-    }
-
     public void setCaption(String caption) {
         this.caption = caption;
         invalidate();

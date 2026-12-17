@@ -41,7 +41,6 @@ public final class SliderView extends View {
     private OnValueChangedListener listener;
     private int value;
     private boolean dragging;
-    private boolean showDivider = true;
 
     public SliderView(Context context, String title, String subtitle, int min, int max, int value,
                       int step, String suffix) {
@@ -62,26 +61,8 @@ public final class SliderView extends View {
         recompute();
     }
 
-    public void setShowDivider(boolean show) {
-        showDivider = show;
-        invalidate();
-    }
-
     public void setOnValueChangedListener(OnValueChangedListener listener) {
         this.listener = listener;
-    }
-
-    public int getValue() {
-        return value;
-    }
-
-    public void setValue(int newValue) {
-        int clamped = clamp(min + Math.round((newValue - min) / (float) step) * step);
-        if (clamped == value)
-            return;
-        value = clamped;
-        recompute();
-        invalidate();
     }
 
     private int clamp(int v) {
@@ -227,8 +208,7 @@ public final class SliderView extends View {
             float r = Math.max(0f, Ui.dp(6f) - inset);
             canvas.drawRoundRect(rect, r, r, focusPaint);
         }
-        if (showDivider)
-            canvas.drawRect(0f, h - Ui.dp(1f), w, h, dividerPaint);
+        canvas.drawRect(0f, h - Ui.dp(1f), w, h, dividerPaint);
     }
 
     private boolean inSliderHit(float y) {

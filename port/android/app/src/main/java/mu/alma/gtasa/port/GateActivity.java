@@ -10,7 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,7 +25,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -52,7 +51,6 @@ import java.util.Set;
 
 import mu.alma.gtasa.port.ui.ActionRow;
 import mu.alma.gtasa.port.ui.ChecklistRow;
-import mu.alma.gtasa.port.ui.HeaderBar;
 import mu.alma.gtasa.port.ui.Icons;
 import mu.alma.gtasa.port.ui.InfoRow;
 import mu.alma.gtasa.port.ui.LauncherBackgroundView;
@@ -117,7 +115,6 @@ public class GateActivity extends Activity {
 
     private FrameLayout rootFrame;
     private FrameLayout shellHost;
-    private HeaderBar headerBar;
     private TabBar tabBar;
     private HorizontalScrollView tabScroll;
     private FrameLayout leftHost;
@@ -200,7 +197,23 @@ public class GateActivity extends Activity {
         super.onResume();
         if (launching)
             launching = false;
+        Ui.hideSystemBars(getWindow());
         updateStatus();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus)
+            Ui.hideSystemBars(getWindow());
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        Ui.hideSystemBars(getWindow());
+        if (rootFrame != null)
+            rootFrame.requestApplyInsets();
     }
 
     @Override
@@ -243,27 +256,7 @@ public class GateActivity extends Activity {
     // ---- window, insets and state ---------------------------------------
 
     private void setupWindow() {
-        Window window = getWindow();
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false);
-        } else {
-            window.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        }
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 29) {
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
-        }
-        if (Build.VERSION.SDK_INT >= 28) {
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            window.setAttributes(lp);
-        }
+        Ui.configureFullscreenWindow(getWindow());
     }
 
     private void readInsets(WindowInsets insets) {
@@ -401,7 +394,10 @@ public class GateActivity extends Activity {
 
     private void showDialog(LauncherDialog dialog) {
         openDialogs.add(dialog);
-        dialog.setOnDismissListener(() -> openDialogs.remove(dialog));
+        dialog.setOnDismissListener(() -> {
+            openDialogs.remove(dialog);
+            Ui.hideSystemBars(getWindow());
+        });
         dialog.show();
     }
 
@@ -420,12 +416,6 @@ public class GateActivity extends Activity {
         shellHost.addView(shell, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        headerBar = new HeaderBar(this);
-        headerBar.setBuildInfo(installedVersion(), BUILD_CHANNEL);
-        headerBar.setOnCopyListener(() -> toast("Build info copied"));
-        shell.addView(headerBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(40f)));
-
         tabBar = new TabBar(this);
         tabBar.addTab("FILES");
         tabBar.addTab("SAVES & MUSIC");
@@ -442,10 +432,8 @@ public class GateActivity extends Activity {
         tabScroll.setClipToPadding(false);
         tabScroll.addView(tabBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f));
-        tabLp.topMargin = Ui.dpi(12f);
-        shell.addView(tabScroll, tabLp);
+        shell.addView(tabScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
 
         View horizontalDivider = new View(this);
         horizontalDivider.setBackgroundColor(Ui.DIVIDER);

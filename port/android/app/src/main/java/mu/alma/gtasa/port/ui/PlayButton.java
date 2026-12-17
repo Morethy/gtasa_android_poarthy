@@ -63,10 +63,6 @@ public final class PlayButton extends PressView {
         invalidate();
     }
 
-    public boolean isLoading() {
-        return loading;
-    }
-
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);

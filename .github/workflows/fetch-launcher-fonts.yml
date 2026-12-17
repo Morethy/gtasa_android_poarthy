@@ -38,7 +38,6 @@ jobs:
           subset "$(find /tmp/inter -name Inter-Medium.ttf | head -1)" inter_medium.ttf
           subset "$(find /tmp/inter -name Inter-SemiBold.ttf | head -1)" inter_semibold.ttf
           subset "$(find /tmp/inter -name Inter-Bold.ttf | head -1)" inter_bold.ttf
-          subset "$(find /tmp/inter -name Inter-ExtraBold.ttf | head -1)" inter_extrabold.ttf
           subset "$(find /tmp/jbmono -name JetBrainsMono-Regular.ttf | head -1)" jetbrains_mono_regular.ttf
           subset "$(find /tmp/jbmono -name JetBrainsMono-Medium.ttf | head -1)" jetbrains_mono_medium.ttf
           cp "$(find /tmp/inter -name LICENSE.txt | head -1)" "$OUT/OFL-Inter.txt"
