@@ -39,6 +39,7 @@ public final class LauncherDialog {
     private Runnable onDismiss;
     private View focusView;
     private boolean showKeyboard;
+    private boolean cacheContent;
 
     private Dialog dialog;
     private ScrollView scroll;
@@ -72,6 +73,11 @@ public final class LauncherDialog {
 
     public LauncherDialog setContentView(View content) {
         this.content = content;
+        return this;
+    }
+
+    public LauncherDialog setCacheContent(boolean cacheContent) {
+        this.cacheContent = cacheContent;
         return this;
     }
 
@@ -202,6 +208,8 @@ public final class LauncherDialog {
                 if (hasMessage)
                     cp.topMargin = Ui.dpi(12f);
                 body.addView(content, cp);
+                if (cacheContent)
+                    content.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             }
             ScrollView scroller = new ScrollView(context);
             scroller.setFocusable(false);

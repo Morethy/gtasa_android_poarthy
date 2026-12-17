@@ -1214,6 +1214,7 @@ public class GateActivity extends Activity {
         }
         PerfHarness.event("resolutionDialog.list.built");
         dialog.setContentView(list);
+        dialog.setCacheContent(true);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
         PerfHarness.event("resolutionDialog.create.end");
         showDialog(dialog);
