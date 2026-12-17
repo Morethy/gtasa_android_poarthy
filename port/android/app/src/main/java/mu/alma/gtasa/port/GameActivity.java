@@ -47,8 +47,11 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        CrashLog.i("Phase", "GameActivity.onCreate start");
         super.onCreate(savedInstanceState);
+        CrashLog.i("GameActivity", "SDL onCreate returned");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        CrashLog.i("GameActivity", "window flags ok");
 
         SharedPreferences prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
         if (mLayout != null && prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true)) {
@@ -60,6 +63,7 @@ public class GameActivity extends SDLActivity {
                     new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        CrashLog.i("GameActivity", "controls setup done");
 
         // the frame rate, in the corner the game keeps free (the money is top right,
         // the radar bottom left)
@@ -87,10 +91,12 @@ public class GameActivity extends SDLActivity {
             fpsView.setGravity(Gravity.START);
             mLayout.addView(fpsView, params);
         }
+        CrashLog.i("GameActivity", "onCreate complete");
     }
 
     @Override
     protected void onPause() {
+        CrashLog.i("Phase", "GameActivity.onPause start");
         if (controls != null)
             controls.releaseAll();
         // Before Android destroys the window's surface: the render thread lets go of
@@ -99,22 +105,27 @@ public class GameActivity extends SDLActivity {
         nativeSetPaused(true);
         fpsHandler.removeCallbacks(fpsTick);
         super.onPause();
+        CrashLog.i("GameActivity", "onPause complete");
     }
 
     @Override
     protected void onResume() {
+        CrashLog.i("Phase", "GameActivity.onResume start");
         super.onResume();
         nativeSetPaused(false);
         if (fpsView != null) {
             fpsHandler.removeCallbacks(fpsTick);
             fpsHandler.postDelayed(fpsTick, 1000);
         }
+        CrashLog.i("GameActivity", "onResume complete");
     }
 
     @Override
     protected void onDestroy() {
+        CrashLog.i("GameActivity", "onDestroy start");
         fpsHandler.removeCallbacks(fpsTick);
         super.onDestroy();
+        CrashLog.i("GameActivity", "onDestroy complete");
     }
 
     /**
