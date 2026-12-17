@@ -671,6 +671,7 @@ public class GateActivity extends Activity {
         }
         oldView.animate().cancel();
         final float startAlpha = Math.max(0.05f, oldView.getAlpha());
+        oldView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         oldView.setAlpha(startAlpha);
         oldView.animate().alpha(0f).setDuration(20L).withEndAction(new Runnable() {
             @Override
@@ -678,6 +679,7 @@ public class GateActivity extends Activity {
                 if (generation != contentGeneration)
                     return;
                 host.removeView(oldView);
+                newView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 newView.setAlpha(0f);
                 host.addView(newView, fill());
                 PerfHarness.event("tab.content.swap", tab);
@@ -687,6 +689,7 @@ public class GateActivity extends Activity {
                         if (generation != contentGeneration)
                             return;
                         newView.setAlpha(1f);
+                        newView.setLayerType(View.LAYER_TYPE_NONE, null);
                         PerfHarness.event("tab.content.full", tab);
                     }
                 }).start();
