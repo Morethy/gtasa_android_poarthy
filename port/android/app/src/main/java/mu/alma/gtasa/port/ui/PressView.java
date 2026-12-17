@@ -17,20 +17,12 @@ import android.view.animation.DecelerateInterpolator;
 
 /** Shared press, hover, focus and ripple feedback for custom controls. */
 public abstract class PressView extends View {
-    private static final DecelerateInterpolator RIPPLE_INTERPOLATOR =
-            new DecelerateInterpolator(1.6f);
-
     private final Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ripplePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clipPath = new Path();
-    private final Path rippleCircle = new Path();
-    private final Path rippleClip = new Path();
     private final RectF clipRect = new RectF();
     private ValueAnimator rippleAnimator;
-    private float clippedWidth = -1f;
-    private float clippedHeight = -1f;
-    private float clippedRadius = -1f;
     private float rippleX;
     private float rippleY;
     private float rippleProgress = -1f;
@@ -72,38 +64,19 @@ public abstract class PressView extends View {
         }
 
         if (isEnabled() && rippleProgress >= 0f && getWidth() > 0 && getHeight() > 0) {
-            float width = getWidth();
-            float height = getHeight();
             float maxRadius = (float) Math.hypot(
-                    Math.max(rippleX, width - rippleX),
-                    Math.max(rippleY, height - rippleY));
+                    Math.max(rippleX, getWidth() - rippleX),
+                    Math.max(rippleY, getHeight() - rippleY));
             float current = maxRadius * rippleProgress;
             ripplePaint.setAlpha(Math.round(255f * 0.12f * (1f - rippleProgress)));
-            float clipRadius = Math.min(radius, Math.min(width, height) * 0.5f);
-            if (clipRadius <= 0.01f) {
-                canvas.save();
-                canvas.clipRect(0f, 0f, width, height);
-                canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
-                canvas.restore();
-            } else if (rippleX - current >= clipRadius && rippleX + current <= width - clipRadius
-                    && rippleY - current >= clipRadius
-                    && rippleY + current <= height - clipRadius) {
-                canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
-            } else {
-                if (clippedWidth != width || clippedHeight != height
-                        || clippedRadius != clipRadius) {
-                    clipRect.set(0f, 0f, width, height);
-                    clipPath.reset();
-                    clipPath.addRoundRect(clipRect, clipRadius, clipRadius, Path.Direction.CW);
-                    clippedWidth = width;
-                    clippedHeight = height;
-                    clippedRadius = clipRadius;
-                }
-                rippleCircle.reset();
-                rippleCircle.addCircle(rippleX, rippleY, current, Path.Direction.CW);
-                if (rippleClip.op(rippleCircle, clipPath, Path.Op.INTERSECT))
-                    canvas.drawPath(rippleClip, ripplePaint);
-            }
+            canvas.save();
+            clipRect.set(0f, 0f, getWidth(), getHeight());
+            clipPath.reset();
+            float clipRadius = Math.min(radius, Math.min(getWidth(), getHeight()) * 0.5f);
+            clipPath.addRoundRect(clipRect, clipRadius, clipRadius, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+            canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
+            canvas.restore();
         }
 
         if (isFocused())
@@ -128,14 +101,14 @@ public abstract class PressView extends View {
     }
 
     private void startRipple(float x, float y) {
-        if (rippleAnimator != null)
-            rippleAnimator.cancel();
         rippleX = x;
         rippleY = y;
         rippleProgress = 0f;
+        if (rippleAnimator != null)
+            rippleAnimator.cancel();
         rippleAnimator = ValueAnimator.ofFloat(0f, 1f);
         rippleAnimator.setDuration(320L);
-        rippleAnimator.setInterpolator(RIPPLE_INTERPOLATOR);
+        rippleAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
         rippleAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {

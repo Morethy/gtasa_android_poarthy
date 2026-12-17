@@ -1,20 +1,16 @@
 package mu.alma.gtasa.port.ui;
 
-import android.app.Dialog;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.DisplayCutout;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.WindowInsets;
-import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -40,7 +36,13 @@ public final class LauncherDialog {
     private View focusView;
     private boolean showKeyboard;
 
-    private Dialog dialog;
+    private ViewGroup overlayHost;
+    private View overlayRoot;
+    private boolean showing;
+    private View previousFocus;
+    private final List<View> blockedSiblings = new ArrayList<View>();
+    private final List<Integer> blockedImportance = new ArrayList<Integer>();
+    private final List<Integer> blockedFocusability = new ArrayList<Integer>();
     private ScrollView scroll;
 
     private static final class Action {
@@ -91,12 +93,17 @@ public final class LauncherDialog {
         return this;
     }
 
-    public boolean isShowing() {
-        return dialog != null && dialog.isShowing();
+    public LauncherDialog setOverlayHost(ViewGroup host) {
+        overlayHost = host;
+        return this;
     }
 
-    public Dialog perfDialog() {
-        return dialog;
+    public boolean isShowing() {
+        return showing;
+    }
+
+    public View perfDecor() {
+        return overlayRoot;
     }
 
     public String perfTitle() {
@@ -110,8 +117,24 @@ public final class LauncherDialog {
     }
 
     public void dismiss() {
-        if (dialog != null)
-            dialog.dismiss();
+        if (!showing)
+            return;
+        showing = false;
+        View root = overlayRoot;
+        ViewGroup host = overlayHost;
+        overlayRoot = null;
+        overlayHost = null;
+        if (root != null) {
+            root.clearFocus();
+            if (host != null)
+                host.removeView(root);
+        }
+        restoreSiblings();
+        if (previousFocus != null && previousFocus.isAttachedToWindow())
+            previousFocus.requestFocus();
+        previousFocus = null;
+        if (onDismiss != null)
+            onDismiss.run();
     }
 
     public void scrollToTop() {
@@ -120,28 +143,12 @@ public final class LauncherDialog {
     }
 
     private void build() {
-        final Dialog d = new Dialog(context, android.R.style.Theme_Translucent_NoTitleBar);
-        final Window window = d.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-            lp.gravity = Gravity.CENTER;
-            lp.dimAmount = 0f;
-            window.setAttributes(lp);
-            window.setWindowAnimations(0);
-            window.setSoftInputMode(showKeyboard
-                    ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                    : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            Ui.configureFullscreenWindow(window);
-        }
-
         final FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(Color.TRANSPARENT);
+        root.setClickable(true);
+        root.setFocusable(true);
+        root.setFocusableInTouchMode(true);
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
 
         View scrim = new View(context);
         scrim.setBackgroundColor(SCRIM);
@@ -153,9 +160,9 @@ public final class LauncherDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final float base = Ui.dp(20f);
-        final PanelHost host = new PanelHost(context);
-        host.setPadding(Math.round(base), Math.round(base), Math.round(base), Math.round(base));
-        root.addView(host, new FrameLayout.LayoutParams(
+        final PanelHost stage = new PanelHost(context);
+        stage.setPadding(Math.round(base), Math.round(base), Math.round(base), Math.round(base));
+        root.addView(stage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final PanelLayout panel = new PanelLayout(context);
@@ -243,7 +250,7 @@ public final class LauncherDialog {
         }
         panel.setParts(header, scroll, footer, Ui.dpi(12f), Ui.dpi(20f));
 
-        host.addView(panel, new FrameLayout.LayoutParams(
+        stage.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -275,40 +282,33 @@ public final class LauncherDialog {
                 }
             }
             int margin = Math.round(base);
-            host.setPadding(left + margin, top + margin, right + margin, bottom + margin);
+            stage.setPadding(left + margin, top + margin, right + margin, bottom + margin);
             return insets;
         });
 
-        d.setOnDismissListener(dismissed -> {
-            if (dialog == d)
-                dialog = null;
-            if (onDismiss != null)
-                onDismiss.run();
-        });
-        d.setCancelable(true);
-        d.setCanceledOnTouchOutside(true);
-        d.setContentView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        dialog = d;
-        if (window != null) {
-            Ui.hideSystemBars(window);
-            d.setOnShowListener(shown -> {
-                Ui.hideSystemBars(window);
-                root.requestApplyInsets();
-            });
-        }
-        root.requestApplyInsets();
+        ViewGroup host = resolveHost();
+        if (host == null)
+            return;
+        showing = true;
+        overlayHost = host;
+        overlayRoot = root;
+        if (context instanceof Activity)
+            previousFocus = ((Activity) context).getCurrentFocus();
+        blockSiblings(host);
+        if (Build.VERSION.SDK_INT >= 28)
+            root.setAccessibilityPaneTitle(title != null ? title : "Dialog");
         PerfHarness.event("dialog.window.show.start");
-        d.show();
+        host.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         PerfHarness.event("dialog.window.show.end");
         root.requestApplyInsets();
-
+        root.requestFocus();
         if (focusView != null) {
             focusView.requestFocus();
             if (showKeyboard) {
                 final View target = focusView;
                 target.postDelayed(() -> {
-                    if (dialog != null && target.isAttachedToWindow()) {
+                    if (showing && target.isAttachedToWindow()) {
                         if (target instanceof EditText) {
                             EditText edit = (EditText) target;
                             edit.setSelection(edit.getText().length());
@@ -321,6 +321,54 @@ public final class LauncherDialog {
                 }, 140L);
             }
         }
+    }
+
+    private ViewGroup resolveHost() {
+        if (overlayHost != null)
+            return overlayHost;
+        if (!(context instanceof Activity))
+            return null;
+        View content = ((Activity) context).findViewById(android.R.id.content);
+        if (content instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) content;
+            if (group.getChildCount() > 0 && group.getChildAt(0) instanceof ViewGroup)
+                return (ViewGroup) group.getChildAt(0);
+            return group;
+        }
+        return null;
+    }
+
+    private void blockSiblings(ViewGroup host) {
+        blockedSiblings.clear();
+        blockedImportance.clear();
+        blockedFocusability.clear();
+        for (int i = 0; i < host.getChildCount(); i++) {
+            View child = host.getChildAt(i);
+            blockedSiblings.add(child);
+            blockedImportance.add(child.getImportantForAccessibility());
+            if (child instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) child;
+                blockedFocusability.add(group.getDescendantFocusability());
+                group.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            } else {
+                blockedFocusability.add(-1);
+            }
+            child.setImportantForAccessibility(
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+    }
+
+    private void restoreSiblings() {
+        for (int i = 0; i < blockedSiblings.size(); i++) {
+            View child = blockedSiblings.get(i);
+            child.setImportantForAccessibility(blockedImportance.get(i));
+            int focusability = blockedFocusability.get(i);
+            if (child instanceof ViewGroup && focusability >= 0)
+                ((ViewGroup) child).setDescendantFocusability(focusability);
+        }
+        blockedSiblings.clear();
+        blockedImportance.clear();
+        blockedFocusability.clear();
     }
 
     private static final class PanelLayout extends ViewGroup {

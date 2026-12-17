@@ -1,6 +1,5 @@
 package mu.alma.gtasa.port;
 
-import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -90,7 +89,7 @@ public final class PerfHarness {
     private static ViewTreeObserver.OnPreDrawListener dialogPreDrawListener;
 
     private static LauncherDialog activeDialog;
-    private static Dialog activeDialogImpl;
+    private static volatile boolean dialogOverlayShown;
     private static Window dialogWindow;
     private static View dialogDecor;
     private static ViewGroup dialogPanel;
@@ -380,8 +379,10 @@ public final class PerfHarness {
                                                 int dropCountSinceLastInvocation) {
                 long ns = System.nanoTime();
                 int scen = currentScenarioId;
+                String frameSource = "gate".equals(source) && dialogOverlayShown
+                        ? "dialog" : source;
                 StringBuilder sb = new StringBuilder(190);
-                sb.append("FRAME ").append(source)
+                sb.append("FRAME ").append(frameSource)
                         .append(" ns=").append(ns)
                         .append(" scen=").append(scen)
                         .append(" total=").append(m.getMetric(FrameMetrics.TOTAL_DURATION))
@@ -454,7 +455,7 @@ public final class PerfHarness {
         }
         ValueRow row = activity.perfResolutionRow();
         r.rowState = row != null ? row.perfStateMask() : -1;
-        r.dialogShowing = activeDialogImpl != null && activeDialogImpl.isShowing();
+        r.dialogShowing = activeDialog != null && activeDialog.isShowing();
         WindowInsets wi = rootInsets(activityDecor);
         r.bars = barMask(wi);
         r.statusTop = statusInset(wi);
@@ -531,16 +532,13 @@ public final class PerfHarness {
         if (!active || gate != activity || wrapper == null)
             return;
         event("dialog.shown");
-        Dialog d = wrapper.perfDialog();
-        if (d == null)
-            return;
-        Window w = d.getWindow();
-        View decor = w != null ? w.getDecorView() : null;
-        if (decor == null)
+        View decor = wrapper.perfDecor();
+        Window w = activityWindow;
+        if (decor == null || w == null)
             return;
         String dialogTitle = wrapper.perfTitle();
         activeDialog = wrapper;
-        activeDialogImpl = d;
+        dialogOverlayShown = true;
         dialogWindow = w;
         dialogDecor = decor;
         dialogRows = null;
@@ -565,12 +563,7 @@ public final class PerfHarness {
                 + " panel=" + (dialogPanel != null));
         dialogFrameCount = 0;
         dialogFirstFrameNs = 0L;
-        dialogFrameListener = makeFrameListener("dialog");
-        try {
-            w.addOnFrameMetricsAvailableListener(dialogFrameListener, metricsHandler);
-        } catch (Throwable t) {
-            note("ERROR dialog frame listener " + t);
-        }
+        dialogFrameListener = null;
         dialogPreDrawListener = new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
@@ -623,7 +616,7 @@ public final class PerfHarness {
             }
         }
         activeDialog = null;
-        activeDialogImpl = null;
+        dialogOverlayShown = false;
         dialogWindow = null;
         dialogDecor = null;
         dialogPanel = null;
@@ -1376,7 +1369,7 @@ public final class PerfHarness {
             } catch (Throwable ignored) {
             }
             activeDialog = null;
-            activeDialogImpl = null;
+            dialogOverlayShown = false;
         }
         mainHandler.postDelayed(() -> waitForShots(0), 100L);
     }
@@ -1824,13 +1817,6 @@ public final class PerfHarness {
                 try {
                     activeDialog.dismiss();
                 } catch (Throwable ignored) {
-                }
-                if (activeDialogImpl != null) {
-                    try {
-                        if (activeDialogImpl.isShowing())
-                            activeDialogImpl.dismiss();
-                    } catch (Throwable ignored) {
-                    }
                 }
             }
             if (activity != null) {
