@@ -589,8 +589,9 @@ public final class PerfHarness {
                 return true;
             }
         };
+        final View preDrawView = activityDecor != null ? activityDecor : decor;
         try {
-            decor.getViewTreeObserver().addOnPreDrawListener(dialogPreDrawListener);
+            preDrawView.getViewTreeObserver().addOnPreDrawListener(dialogPreDrawListener);
         } catch (Throwable t) {
             note("ERROR dialog preDraw " + t);
         }
@@ -609,9 +610,10 @@ public final class PerfHarness {
             } catch (Throwable ignored) {
             }
         }
-        if (dialogDecor != null && dialogPreDrawListener != null) {
+        View preDrawView = activityDecor != null ? activityDecor : dialogDecor;
+        if (preDrawView != null && dialogPreDrawListener != null) {
             try {
-                dialogDecor.getViewTreeObserver().removeOnPreDrawListener(dialogPreDrawListener);
+                preDrawView.getViewTreeObserver().removeOnPreDrawListener(dialogPreDrawListener);
             } catch (Throwable ignored) {
             }
         }
@@ -1357,9 +1359,10 @@ public final class PerfHarness {
             } catch (Throwable ignored) {
             }
         }
-        if (dialogDecor != null && dialogPreDrawListener != null) {
+        View preDrawView = activityDecor != null ? activityDecor : dialogDecor;
+        if (preDrawView != null && dialogPreDrawListener != null) {
             try {
-                dialogDecor.getViewTreeObserver().removeOnPreDrawListener(dialogPreDrawListener);
+                preDrawView.getViewTreeObserver().removeOnPreDrawListener(dialogPreDrawListener);
             } catch (Throwable ignored) {
             }
         }
