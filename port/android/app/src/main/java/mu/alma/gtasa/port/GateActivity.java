@@ -673,7 +673,7 @@ public class GateActivity extends Activity {
         final float startAlpha = Math.max(0.05f, oldView.getAlpha());
         oldView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         oldView.setAlpha(startAlpha);
-        oldView.animate().alpha(0f).setDuration(20L).withEndAction(new Runnable() {
+        oldView.animate().alpha(0f).setDuration(16L).withEndAction(new Runnable() {
             @Override
             public void run() {
                 if (generation != contentGeneration)
@@ -683,7 +683,7 @@ public class GateActivity extends Activity {
                 newView.setAlpha(0f);
                 host.addView(newView, fill());
                 PerfHarness.event("tab.content.swap", tab);
-                newView.animate().alpha(1f).setDuration(52L).withEndAction(new Runnable() {
+                newView.animate().alpha(1f).setDuration(42L).withEndAction(new Runnable() {
                     @Override
                     public void run() {
                         if (generation != contentGeneration)
@@ -1214,7 +1214,6 @@ public class GateActivity extends Activity {
         }
         PerfHarness.event("resolutionDialog.list.built");
         dialog.setContentView(list);
-        dialog.setCacheContent(true);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
         PerfHarness.event("resolutionDialog.create.end");
         showDialog(dialog);

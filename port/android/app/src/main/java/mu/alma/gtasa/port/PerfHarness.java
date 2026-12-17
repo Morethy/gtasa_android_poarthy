@@ -1874,6 +1874,8 @@ public final class PerfHarness {
             addCopyLogTask();
             addTabTask(0, "FILES", "tab_to_files");
             addFilesTasks();
+            addRapidTabStress();
+            addRapidDialogStress();
 
             appendSkip("play_button", "starts the native game");
             appendSkip("join_discord", "launches external browser/Discord");
@@ -2856,6 +2858,104 @@ public final class PerfHarness {
             addFindAutomaticallyTask();
             addSimpleFileActionTask("files_recheck", "Recheck files");
             addFilesChecklistTask();
+        }
+
+        private static void addRapidTabStress() {
+            addTask("stress_rapid_tabs", f -> {
+                final int[] targets = {2, 3, 4, 5, 6, 1, 0, 2, 4, 6, 2};
+                final int[] index = {0};
+                final Runnable[] step = new Runnable[1];
+                step[0] = () -> {
+                    if (index[0] >= targets.length) {
+                        f.later(350L, () -> {
+                            int last = targets[targets.length - 1];
+                            int current = activity.perfCurrentTab();
+                            int selected = activity.perfTabBar().perfSelectedIndex();
+                            int left = activity.perfLeftHost().getChildCount();
+                            int right = activity.perfRightHost().getChildCount();
+                            String detail = "taps=" + targets.length + " tab=" + current
+                                    + " selected=" + selected + " left=" + left
+                                    + " right=" + right;
+                            if (current != last || selected != last || left != 1 || right != 1)
+                                f.fail(detail);
+                            else
+                                f.pass(detail);
+                        });
+                        return;
+                    }
+                    int target = targets[index[0]++];
+                    View tabView = findTabButton(activity.perfTabBar(),
+                            TAB_LABELS[target]);
+                    if (tabView == null) {
+                        f.fail("missing rapid tab " + TAB_LABELS[target]);
+                        return;
+                    }
+                    if (!syntheticTap(activityDecor, tabView,
+                            () -> mainHandler.postDelayed(step[0], 30L))) {
+                        f.fail("tap down unhandled rapid tab " + TAB_LABELS[target]);
+                    }
+                };
+                step[0].run();
+            });
+        }
+
+        private static void addRapidDialogStress() {
+            addTask("stress_rapid_dialog", f -> {
+                if (activity.perfCurrentTab() != 2) {
+                    f.fail("not on DISPLAY tab before rapid dialog stress");
+                    return;
+                }
+                final int cycles = 5;
+                final int[] done = {0};
+                final Runnable[] next = new Runnable[1];
+                next[0] = () -> {
+                    if (done[0] >= cycles) {
+                        f.later(120L, () -> {
+                            ValueRow row = activity.perfResolutionRow();
+                            boolean ok = activeDialog == null && row != null
+                                    && row.perfStateMask() == 0 && !row.isPressed()
+                                    && !row.isFocused();
+                            String detail = "cycles=" + cycles + " dialog="
+                                    + (activeDialog != null) + " row="
+                                    + (row == null ? -1 : row.perfStateMask());
+                            if (!ok)
+                                f.fail(detail);
+                            else
+                                f.pass(detail);
+                        });
+                        return;
+                    }
+                    final ValueRow row = activity.perfResolutionRow();
+                    if (row == null) {
+                        f.fail("missing Resolution row in rapid dialog stress");
+                        return;
+                    }
+                    if (!syntheticTap(activityDecor, row, () -> f.waitFor(
+                            "rapid dialog open " + done[0], 1200L,
+                            () -> activeDialog != null, () -> f.later(40L, () -> {
+                                if (activeDialog == null || dialogDecor == null) {
+                                    f.fail("dialog vanished before rapid close " + done[0]);
+                                    return;
+                                }
+                                View close = findLauncherButton(dialogDecor, "Close");
+                                if (close == null) {
+                                    f.fail("missing Close in rapid dialog " + done[0]);
+                                    return;
+                                }
+                                if (!syntheticTap(dialogDecor, close, () -> f.waitFor(
+                                        "rapid dialog close " + done[0], 1200L,
+                                        () -> activeDialog == null, () -> {
+                                            done[0]++;
+                                            f.later(60L, next[0]);
+                                        }))) {
+                                    f.fail("rapid close tap down unhandled " + done[0]);
+                                }
+                            })))) {
+                        f.fail("rapid open tap down unhandled " + done[0]);
+                    }
+                };
+                next[0].run();
+            });
         }
 
         private static void addFolderPickerUpTask() {
