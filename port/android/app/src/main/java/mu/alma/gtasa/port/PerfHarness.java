@@ -90,7 +90,7 @@ public final class PerfHarness {
 
     private static int testPhase;
     private static int nextScenarioId;
-    private static int currentScenarioId;
+    private static volatile int currentScenarioId;
     private static String currentScenarioName;
     private static long currentScenarioStartNs;
     private static boolean uiSampling;
@@ -363,8 +363,12 @@ public final class PerfHarness {
             @Override
             public void onFrameMetricsAvailable(Window window, FrameMetrics m,
                                                 int dropCountSinceLastInvocation) {
+                long ns = System.nanoTime();
+                int scen = currentScenarioId;
                 StringBuilder sb = new StringBuilder(190);
                 sb.append("FRAME ").append(source)
+                        .append(" ns=").append(ns)
+                        .append(" scen=").append(scen)
                         .append(" total=").append(m.getMetric(FrameMetrics.TOTAL_DURATION))
                         .append(" input=").append(m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))
                         .append(" anim=").append(m.getMetric(FrameMetrics.ANIMATION_DURATION))
@@ -555,13 +559,8 @@ public final class PerfHarness {
                                 DIALOG_SETTLE_MS);
                     }
                 }
-                if (dialogGeometrySampling) {
+                if (dialogGeometrySampling && dialogFrameCount < 1200)
                     captureDialogSample(now);
-                    if (dialogFrameCount >= 24
-                            || (dialogFirstFrameNs > 0
-                            && now - dialogFirstFrameNs > 600000000L))
-                        dialogGeometrySampling = false;
-                }
                 dialogFrameCount++;
                 return true;
             }
@@ -1070,7 +1069,22 @@ public final class PerfHarness {
         shotsHandler = new Handler(shotsThread.getLooper());
         phase2TapTab(0, false, () -> mainHandler.postDelayed(() ->
                 phase2TapTab(2, true, () -> mainHandler.postDelayed(
-                        PerfHarness::phase2RowRipple, 150L)), 150L));
+                        PerfHarness::phase2DisplayCleanShot, 150L)), 150L));
+    }
+
+    private static void phase2DisplayCleanShot() {
+        if (!active || testPhase != 2)
+            return;
+        beginScenario("shot_display_clean");
+        uiSampling = true;
+        requestScreenshot(activityWindow, "display_clean");
+        mainHandler.postDelayed(() -> {
+            if (!active || testPhase != 2)
+                return;
+            uiSampling = false;
+            endScenario();
+            phase2RowRipple();
+        }, 260L);
     }
 
     private static void phase2TapTab(final int target, final boolean captureOverlap,
@@ -1245,7 +1259,22 @@ public final class PerfHarness {
     private static void phase2AfterCloseShot() {
         if (!active || testPhase != 2)
             return;
+        ValueRow row = activity.perfResolutionRow();
+        if (row != null) {
+            event("row.afterClose", "state=" + row.perfStateMask()
+                    + " focused=" + row.isFocused() + " pressed=" + row.isPressed()
+                    + " hasFocus=" + row.hasFocus());
+        } else {
+            event("row.afterClose", "null");
+        }
         requestScreenshot(activityWindow, "after_close_row");
+        mainHandler.postDelayed(PerfHarness::phase2AfterCloseLateShot, 700L);
+    }
+
+    private static void phase2AfterCloseLateShot() {
+        if (!active || testPhase != 2)
+            return;
+        requestScreenshot(activityWindow, "after_close_row_late");
         mainHandler.postDelayed(PerfHarness::finishTest, 500L);
     }
 

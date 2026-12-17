@@ -521,13 +521,16 @@ public class GateActivity extends Activity {
         CrashLog.i("GateActivity", "installTab start " + tab);
         currentTab = tab;
         clearTabFields();
+        PerfHarness.event("installTab.state.start");
         refreshStateFields();
+        PerfHarness.event("installTab.state.end");
         View newLeft = buildLeftContent(tab);
         PerfHarness.event("installTab.leftBuilt", tab);
         CrashLog.i("GateActivity", "left content built " + tab);
         View newRight = buildRightContent(tab);
         PerfHarness.event("installTab.rightBuilt", tab);
         CrashLog.i("GateActivity", "right content built " + tab);
+        PerfHarness.event("installTab.attach.start");
         if (animate) {
             replaceContent(leftHost, leftContent, newLeft);
             replaceContent(rightHost, rightContent, newRight);
@@ -537,6 +540,7 @@ public class GateActivity extends Activity {
             leftHost.addView(newLeft, fill());
             rightHost.addView(newRight, fill());
         }
+        PerfHarness.event("installTab.attach.end");
         leftContent = newLeft;
         rightContent = newRight;
         updateFilesUi();
@@ -1108,6 +1112,7 @@ public class GateActivity extends Activity {
             });
             list.addView(row, matchWrap());
         }
+        PerfHarness.event("resolutionDialog.list.built");
         dialog.setContentView(list);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
         PerfHarness.event("resolutionDialog.create.end");
