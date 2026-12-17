@@ -122,7 +122,6 @@ public final class Ui {
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             window.setAttributes(lp);
         }
-        hideSystemBars(window);
         CrashLog.i("Window", "configureFullscreenWindow done");
     }
 
@@ -133,7 +132,7 @@ public final class Ui {
             return;
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = window.getInsetsController();
+            WindowInsetsController controller = window.getDecorView().getWindowInsetsController();
             CrashLog.i("SystemBars", "controller=" + (controller != null ? "ok" : "null"));
             if (controller != null) {
                 controller.setSystemBarsBehavior(
