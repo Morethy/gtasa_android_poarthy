@@ -168,6 +168,7 @@ public class GateActivity extends Activity {
         rootFrame.setBackgroundColor(Ui.BG_BASE);
 
         launcherBackdrop = new FrameLayout(this);
+        launcherBackdrop.setBackgroundColor(Ui.BG_BASE);
         rootFrame.addView(launcherBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 

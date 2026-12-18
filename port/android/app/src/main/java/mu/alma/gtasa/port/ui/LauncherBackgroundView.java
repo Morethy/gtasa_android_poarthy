@@ -24,6 +24,7 @@ public final class LauncherBackgroundView extends View {
     public LauncherBackgroundView(Context context) {
         super(context);
         setWillNotDraw(false);
+        setBackgroundColor(Ui.BG_BASE);
         setLayerType(LAYER_TYPE_HARDWARE, null);
         Bitmap decoded = null;
         try {
