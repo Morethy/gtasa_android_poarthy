@@ -1643,12 +1643,48 @@ extern "C" int WINAPI ShowCursor(BOOL show)
 }
 
 #if defined(__ANDROID__)
+static bool PortVehicleUsesSideJobR3(int32 model)
+{
+    switch (model)
+    {
+    case MODEL_TAXI:
+    case MODEL_CABBIE:
+    case MODEL_AMBULAN:
+    case MODEL_FIRETRUK:
+    case MODEL_HUNTER:
+    case MODEL_ENFORCER:
+    case MODEL_RHINO:
+    case MODEL_BARRACKS:
+    case MODEL_FBIRANCH:
+    case MODEL_COPBIKE:
+    case MODEL_FBITRUCK:
+    case MODEL_COPCARLA:
+    case MODEL_COPCARSF:
+    case MODEL_COPCARVG:
+    case MODEL_COPCARRU:
+    case MODEL_SWATVAN:
+    case MODEL_BOXBURG:
+    case MODEL_FREIGHT:
+    case MODEL_STREAK:
+    case MODEL_BROADWAY:
+    case MODEL_BMX:
+    case MODEL_FAGGIO:
+    case MODEL_FREEWAY:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool PortVehicleUsesR3(CVehicle *pVehicle)
 {
     if (pVehicle == NULL || pVehicle->GetStatus() != STATUS_PLAYER)
         return false;
 
     int32 model = pVehicle->GetModelIndex();
+    if (PortVehicleUsesSideJobR3(model))
+        return true;
+
     if (pVehicle->GetVehicleType() == VEHICLE_TYPE_PLANE)
     {
         if (model == MODEL_CROPDUST || model == MODEL_STUNT)
@@ -1664,9 +1700,6 @@ static bool PortVehicleUsesR3(CVehicle *pVehicle)
 
     switch (model)
     {
-    case MODEL_FIRETRUK:
-    case MODEL_SWATVAN:
-    case MODEL_RHINO:
     case MODEL_RCTIGER:
     case MODEL_PACKER:
     case MODEL_DOZER:
