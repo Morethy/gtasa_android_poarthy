@@ -80,11 +80,11 @@ The game runs with a virtual SDL game controller, so the console mapping works w
 | L2 | Cycle weapon left | Look left |
 | R2 | Cycle weapon right | Look right |
 | L3 | Duck | Horn |
-| R3 | Look behind | |
+| R3 | Look behind | Hydraulic or aircraft control, where available |
 | Select | Change camera | Change camera |
 | Start | Pause | Pause |
 
-In the PC front-end, the overlay sends the arrow keys, Enter and Escape that the menus already understand. The camera has no ring to draw, in the front-end or in play. A real controller still works alongside the touch pad.
+In a vehicle, R3 is shown only when it has an action there: hydraulic suspension, retractable landing gear, or the Cropduster/Stuntplane extras. In the PC front-end, the overlay sends the arrow keys, Enter and Escape that the menus already understand. The camera has no ring to draw, in the front-end or in play. A real controller still works alongside the touch pad.
 
 ## Layout editor
 

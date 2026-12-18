@@ -81,6 +81,7 @@ public class TouchControlsView extends View implements Runnable {
     private int leftTrigger = TRIGGER_RELEASED, rightTrigger = TRIGGER_RELEASED;
 
     private boolean vehicle;
+    private boolean vehicleR3;
     private boolean frontend;
     private boolean mapScreen;
     private boolean conversation;
@@ -147,7 +148,9 @@ public class TouchControlsView extends View implements Runnable {
                     "dpad_right".equals(item.id);
         if (!playing)
             return false;
-        return !vehicle || !"r3".equals(item.id);
+        if ("r3".equals(item.id) && vehicle)
+            return vehicleR3;
+        return true;
     }
 
     private boolean canUsePlayTouch() {
@@ -263,14 +266,16 @@ public class TouchControlsView extends View implements Runnable {
         conversationPaint.setAlpha(255);
     }
 
-    public void setGameState(boolean vehicle, boolean menu, boolean map, boolean talk,
+    public void setGameState(boolean vehicle, boolean vehicleR3, boolean menu, boolean map, boolean talk,
                              boolean playing, boolean cutscene) {
-        boolean changed = this.vehicle != vehicle || frontend != menu || mapScreen != map ||
-                conversation != talk || this.playing != playing || this.cutscene != cutscene;
+        boolean changed = this.vehicle != vehicle || this.vehicleR3 != vehicleR3 || frontend != menu ||
+                mapScreen != map || conversation != talk || this.playing != playing ||
+                this.cutscene != cutscene;
         if (!changed)
             return;
         int oldStickMode = stickMode();
         this.vehicle = vehicle;
+        this.vehicleR3 = vehicleR3;
         frontend = menu;
         mapScreen = map;
         conversation = talk;

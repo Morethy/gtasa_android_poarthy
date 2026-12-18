@@ -40,6 +40,8 @@
 
 #include "Animation/CutsceneMgr.h"
 #include "Core/Camera.h"
+#include "Core/ModelIds.h"
+#include "ModelInfo/VehicleModelInfo.h"
 #include "Vehicles/Vehicle.h"
 #include "win/GameState.h"
 #include "win/osw.h"
@@ -1640,6 +1642,48 @@ extern "C" int WINAPI ShowCursor(BOOL show)
     return show ? 0 : -1;
 }
 
+#if defined(__ANDROID__)
+static bool PortVehicleUsesR3(CVehicle *pVehicle)
+{
+    if (pVehicle == NULL || pVehicle->GetStatus() != STATUS_PLAYER)
+        return false;
+
+    int32 model = pVehicle->GetModelIndex();
+    if (pVehicle->GetVehicleType() == VEHICLE_TYPE_PLANE)
+    {
+        if (model == MODEL_CROPDUST || model == MODEL_STUNT)
+            return true;
+        return model != MODEL_RCBARON && pVehicle->pFlyingHandling != NULL &&
+               pVehicle->pFlyingHandling->fGearUpResMult < 1.0f;
+    }
+
+    if (pVehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR ||
+        !(pVehicle->hFlagsLocal & HF_HYDRAULICS_INSTALLED) ||
+        (pVehicle->hFlagsLocal & HF_HYDRAULICS_NOT_AVAILABLE) || pVehicle->m_nSpecialColModel < 0)
+        return false;
+
+    switch (model)
+    {
+    case MODEL_FIRETRUK:
+    case MODEL_SWATVAN:
+    case MODEL_RHINO:
+    case MODEL_RCTIGER:
+    case MODEL_PACKER:
+    case MODEL_DOZER:
+    case MODEL_DUMPER:
+    case MODEL_CEMENT:
+    case MODEL_ANDROM:
+    case MODEL_FORKLIFT:
+    case MODEL_TOWTRUCK:
+    case MODEL_TRACTOR:
+    case MODEL_FIRELA:
+        return false;
+    default:
+        return true;
+    }
+}
+#endif
+
 // The map screen, noted by its input handler (Frontend.cpp's SCR_MAP case) so the
 // touch overlay can give Circle its waypoint meaning there: the screen itself is
 // private to CMenuManager, and the handler runs once a frame while it is open.
@@ -2119,7 +2163,8 @@ int main(int argc, char **argv)
                 }
                 static int padState = -1;
                 int now = 0;
-                if (gGameState == GS_PLAYING_GAME && FindPlayerVehicle(0))
+                CVehicle *pPlayerVehicle = gGameState == GS_PLAYING_GAME ? FindPlayerVehicle(0) : NULL;
+                if (pPlayerVehicle)
                     now |= 1;
                 if (gGameState == GS_FRONTEND || FrontEndMenuManager.m_field5c)
                     now |= 2;
@@ -2133,6 +2178,8 @@ int main(int argc, char **argv)
                 // a conversation is waiting for D-pad right (yes) or left (no)
                 if (gGameState == GS_PLAYING_GAME && PortConversationPrompt())
                     now |= 8;
+                if (pPlayerVehicle && PortVehicleUsesR3(pPlayerVehicle))
+                    now |= 64;
                 if (now != padState) {
                     padState = now;
                     SDL_AndroidSendMessage(0x8001, now);

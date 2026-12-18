@@ -127,8 +127,8 @@ public class GameActivity extends SDLActivity {
         if (command == COMMAND_USER + 1 && param instanceof Integer) {
             int state = (Integer) param;
             if (controls != null)
-                controls.setGameState((state & 1) != 0, (state & 2) != 0, (state & 4) != 0,
-                        (state & 8) != 0, (state & 16) != 0, (state & 32) != 0);
+                controls.setGameState((state & 1) != 0, (state & 64) != 0, (state & 2) != 0,
+                        (state & 4) != 0, (state & 8) != 0, (state & 16) != 0, (state & 32) != 0);
             return true;
         }
         // The game reports a failed mission: (failures << 1) | skipAvailable, or
