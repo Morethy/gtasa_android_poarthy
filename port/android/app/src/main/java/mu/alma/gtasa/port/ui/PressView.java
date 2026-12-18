@@ -85,29 +85,83 @@ public abstract class PressView extends View {
                 canvas.clipRect(0f, 0f, width, height);
                 canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
                 canvas.restore();
-            } else if (rippleX - current >= clipRadius && rippleX + current <= width - clipRadius
-                    && rippleY - current >= clipRadius
-                    && rippleY + current <= height - clipRadius) {
-                canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
             } else {
-                if (clippedWidth != width || clippedHeight != height
-                        || clippedRadius != clipRadius) {
-                    clipRect.set(0f, 0f, width, height);
-                    clipPath.reset();
-                    clipPath.addRoundRect(clipRect, clipRadius, clipRadius, Path.Direction.CW);
-                    clippedWidth = width;
-                    clippedHeight = height;
-                    clippedRadius = clipRadius;
+                boolean avoidsCorners =
+                        cornerSquareDistanceSq(rippleX, rippleY, 0f, 0f, clipRadius, width, height)
+                                >= current * current
+                        && cornerSquareDistanceSq(rippleX, rippleY, width - clipRadius, 0f,
+                                clipRadius, width, height) >= current * current
+                        && cornerSquareDistanceSq(rippleX, rippleY, 0f, height - clipRadius,
+                                clipRadius, width, height) >= current * current
+                        && cornerSquareDistanceSq(rippleX, rippleY, width - clipRadius,
+                                height - clipRadius, clipRadius, width, height)
+                                >= current * current;
+                if (avoidsCorners) {
+                    if (rippleX - current >= 0f && rippleX + current <= width
+                            && rippleY - current >= 0f && rippleY + current <= height) {
+                        canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
+                    } else {
+                        canvas.save();
+                        canvas.clipRect(0f, 0f, width, height);
+                        canvas.drawCircle(rippleX, rippleY, current, ripplePaint);
+                        canvas.restore();
+                    }
+                } else if (coversRoundedRect(rippleX, rippleY, current, clipRadius,
+                        width, height)) {
+                    canvas.drawRoundRect(0f, 0f, width, height, clipRadius, clipRadius,
+                            ripplePaint);
+                } else {
+                    if (clippedWidth != width || clippedHeight != height
+                            || clippedRadius != clipRadius) {
+                        clipRect.set(0f, 0f, width, height);
+                        clipPath.reset();
+                        clipPath.addRoundRect(clipRect, clipRadius, clipRadius, Path.Direction.CW);
+                        clippedWidth = width;
+                        clippedHeight = height;
+                        clippedRadius = clipRadius;
+                    }
+                    rippleCircle.reset();
+                    rippleCircle.addCircle(rippleX, rippleY, current, Path.Direction.CW);
+                    if (rippleClip.op(rippleCircle, clipPath, Path.Op.INTERSECT))
+                        canvas.drawPath(rippleClip, ripplePaint);
                 }
-                rippleCircle.reset();
-                rippleCircle.addCircle(rippleX, rippleY, current, Path.Direction.CW);
-                if (rippleClip.op(rippleCircle, clipPath, Path.Op.INTERSECT))
-                    canvas.drawPath(rippleClip, ripplePaint);
             }
         }
 
         if (isFocused())
             drawFocusRing(canvas, focusRadiusDp, focusColor, 2f);
+    }
+
+    private static float cornerSquareDistanceSq(float x, float y, float left, float top,
+                                                 float size, float width, float height) {
+        float dx = 0f;
+        if (x < left)
+            dx = left - x;
+        else if (x > left + size)
+            dx = x - (left + size);
+        float dy = 0f;
+        if (y < top)
+            dy = top - y;
+        else if (y > top + size)
+            dy = y - (top + size);
+        return dx * dx + dy * dy;
+    }
+
+    private static boolean coversRoundedRect(float x, float y, float current, float radius,
+                                             float width, float height) {
+        float r = radius;
+        return distanceWithinArc(x, y, r, r, current, r)
+                && distanceWithinArc(x, y, width - r, r, current, r)
+                && distanceWithinArc(x, y, r, height - r, current, r)
+                && distanceWithinArc(x, y, width - r, height - r, current, r);
+    }
+
+    private static boolean distanceWithinArc(float x, float y, float cx, float cy,
+                                              float current, float radius) {
+        float dx = x - cx;
+        float dy = y - cy;
+        float limit = current - radius;
+        return limit >= 0f && dx * dx + dy * dy <= limit * limit;
     }
 
     protected void setFocusRingColor(int color) {
