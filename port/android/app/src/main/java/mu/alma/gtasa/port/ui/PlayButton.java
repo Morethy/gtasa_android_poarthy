@@ -41,26 +41,33 @@ public final class PlayButton extends PressView {
             return;
         loading = value;
         setContentDescription(loading ? "Play, launching game" : "Play");
-        if (loading) {
-            if (spinAnimator == null) {
-                spinAnimator = ValueAnimator.ofFloat(0f, 360f);
-                spinAnimator.setDuration(900L);
-                spinAnimator.setRepeatCount(ValueAnimator.INFINITE);
-                spinAnimator.setInterpolator(new LinearInterpolator());
-                spinAnimator.addUpdateListener(animation -> {
-                    spinAngle = (Float) animation.getAnimatedValue();
-                    invalidate();
-                });
-                spinAnimator.start();
-            }
-        } else {
-            if (spinAnimator != null) {
-                spinAnimator.cancel();
-                spinAnimator = null;
-            }
-            spinAngle = 0f;
-        }
+        if (loading)
+            startSpinner();
+        else
+            stopSpinner();
         invalidate();
+    }
+
+    private void startSpinner() {
+        if (spinAnimator != null || getWindowVisibility() != VISIBLE)
+            return;
+        spinAnimator = ValueAnimator.ofFloat(0f, 360f);
+        spinAnimator.setDuration(900L);
+        spinAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        spinAnimator.setInterpolator(new LinearInterpolator());
+        spinAnimator.addUpdateListener(animation -> {
+            spinAngle = (Float) animation.getAnimatedValue();
+            invalidate();
+        });
+        spinAnimator.start();
+    }
+
+    private void stopSpinner() {
+        if (spinAnimator != null) {
+            spinAnimator.cancel();
+            spinAnimator = null;
+        }
+        spinAngle = 0f;
     }
 
     @Override
@@ -187,12 +194,20 @@ public final class PlayButton extends PressView {
     }
 
     @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            if (loading)
+                startSpinner();
+        } else {
+            stopSpinner();
+        }
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (spinAnimator != null) {
-            spinAnimator.cancel();
-            spinAnimator = null;
-        }
+        stopSpinner();
         if (scaleAnimator != null) {
             scaleAnimator.cancel();
             scaleAnimator = null;
