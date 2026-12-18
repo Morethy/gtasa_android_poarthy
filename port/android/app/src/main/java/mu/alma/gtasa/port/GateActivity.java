@@ -165,10 +165,8 @@ public class GateActivity extends Activity {
         CrashLog.i("GateActivity", "state and resolutions ok");
 
         rootFrame = new FrameLayout(this);
-        rootFrame.setBackgroundColor(Ui.BG_BASE);
 
         launcherBackdrop = new FrameLayout(this);
-        launcherBackdrop.setBackgroundColor(Ui.BG_BASE);
         rootFrame.addView(launcherBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -206,6 +204,7 @@ public class GateActivity extends Activity {
         });
 
         setContentView(rootFrame);
+        getWindow().setBackgroundDrawable(null);
         CrashLog.i("GateActivity", "content view ok");
         applyChromeInsets();
         autoDetectGameFolder();
