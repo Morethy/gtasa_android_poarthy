@@ -1,15 +1,23 @@
 package mu.alma.gtasa.port;
 
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.app.AlertDialog;
+import android.view.Choreographer;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.Surface;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.RelativeLayout;
@@ -22,12 +30,42 @@ import org.libsdl.app.SDLActivity;
  * writes the player's settings to SharedPreferences and to launcher.conf, which
  * the native entry point reads before starting the game.
  */
-public class GameActivity extends SDLActivity {
+public class GameActivity extends SDLActivity implements SensorEventListener {
+
+    private static final float GYRO_MOUSE_PER_RADIAN = 180f;
+    private static final float GYRO_DEADZONE = 0.008f;
+    private static final int GYRO_SENSOR_PERIOD_US = 10000;
+    private static final long GYRO_ROTATION_CHECK_NS = 100000000L;
 
     private TouchControlsView controls;
     private TextView fpsView;
     private AlertDialog missionDialog;
     private boolean missionDialogAnswered;
+    private boolean gyroEnabled;
+    private float gyroSensitivityX;
+    private float gyroSensitivityY;
+    private boolean gyroInvertX;
+    private boolean gyroInvertY;
+    private SensorManager gyroSensorManager;
+    private Sensor gyroSensor;
+    private boolean gyroRegistered;
+    private boolean aiming;
+    private boolean resumed;
+    private boolean gyroFramePosted;
+    private Choreographer gyroChoreographer;
+    private Display gyroDisplay;
+    private float gyroPitch, gyroYaw;
+    private long gyroLastTimestamp;
+    private long gyroRotationChecked;
+    private int gyroRotation = Surface.ROTATION_0;
+    private float gyroRemX, gyroRemY;
+    private final Choreographer.FrameCallback gyroFrame = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            gyroFramePosted = false;
+            sendGyroTurn();
+        }
+    };
 
     private final Handler fpsHandler = new Handler(Looper.getMainLooper());
     private final Runnable fpsTick = new Runnable() {
@@ -51,6 +89,18 @@ public class GameActivity extends SDLActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         SharedPreferences prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
+        gyroEnabled = prefs.getBoolean(LauncherSettings.KEY_GYRO, false);
+        gyroSensitivityX = clampSensitivity(
+                prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_X, 100)) / 100f;
+        gyroSensitivityY = clampSensitivity(
+                prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_Y, 100)) / 100f;
+        gyroInvertX = prefs.getBoolean(LauncherSettings.KEY_GYRO_INVERT_X, false);
+        gyroInvertY = prefs.getBoolean(LauncherSettings.KEY_GYRO_INVERT_Y, false);
+        gyroChoreographer = Choreographer.getInstance();
+        gyroDisplay = getWindowManager().getDefaultDisplay();
+        gyroSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (gyroSensorManager != null)
+            gyroSensor = gyroSensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         if (mLayout != null && prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true)) {
             controls = new TouchControlsView(this, TouchLayout.load(prefs),
                     prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100) / 100f,
@@ -89,10 +139,141 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    private static int clampSensitivity(int value) {
+        return Math.max(30, Math.min(250, value));
+    }
+
+    private void startGyro() {
+        if (!resumed || !gyroEnabled || gyroSensorManager == null || gyroSensor == null || gyroRegistered)
+            return;
+        gyroPitch = gyroYaw = 0f;
+        gyroLastTimestamp = 0;
+        gyroRotationChecked = 0;
+        gyroRotation = displayRotation();
+        gyroRemX = gyroRemY = 0f;
+        gyroRegistered = gyroSensorManager.registerListener(this, gyroSensor,
+                GYRO_SENSOR_PERIOD_US, fpsHandler);
+        if (gyroRegistered) {
+            gyroFramePosted = false;
+            gyroChoreographer.removeFrameCallback(gyroFrame);
+        }
+    }
+
+    private void stopGyro() {
+        if (gyroRegistered) {
+            gyroSensorManager.unregisterListener(this);
+            gyroRegistered = false;
+        }
+        gyroFramePosted = false;
+        if (gyroChoreographer != null)
+            gyroChoreographer.removeFrameCallback(gyroFrame);
+        gyroPitch = gyroYaw = 0f;
+        gyroRemX = gyroRemY = 0f;
+    }
+
+    private void setAiming(boolean value) {
+        aiming = value;
+        if (value)
+            startGyro();
+        else
+            stopGyro();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        gyroRotation = displayRotation();
+        gyroPitch = gyroYaw = 0f;
+        gyroRemX = gyroRemY = 0f;
+    }
+
+    @SuppressWarnings("deprecation")
+    private int displayRotation() {
+        return gyroDisplay == null ? Surface.ROTATION_0 : gyroDisplay.getRotation();
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (!aiming || !gyroRegistered || event.sensor.getType() != Sensor.TYPE_GYROSCOPE)
+            return;
+        if (event.timestamp - gyroRotationChecked > GYRO_ROTATION_CHECK_NS) {
+            gyroRotationChecked = event.timestamp;
+            int rotation = displayRotation();
+            if (rotation != gyroRotation) {
+                gyroRotation = rotation;
+                gyroPitch = gyroYaw = 0f;
+                gyroRemX = gyroRemY = 0f;
+            }
+        }
+        long last = gyroLastTimestamp;
+        gyroLastTimestamp = event.timestamp;
+        float seconds = (event.timestamp - last) * 1e-9f;
+        if (last == 0 || seconds <= 0f || seconds > 0.1f)
+            return;
+        float turnScreenX, turnScreenY;
+        switch (gyroRotation) {
+            case Surface.ROTATION_90:
+                turnScreenX = -event.values[1];
+                turnScreenY = event.values[0];
+                break;
+            case Surface.ROTATION_270:
+                turnScreenX = event.values[1];
+                turnScreenY = -event.values[0];
+                break;
+            case Surface.ROTATION_180:
+                turnScreenX = -event.values[0];
+                turnScreenY = -event.values[1];
+                break;
+            case Surface.ROTATION_0:
+            default:
+                turnScreenX = event.values[0];
+                turnScreenY = event.values[1];
+                break;
+        }
+        if (Math.abs(turnScreenX) < GYRO_DEADZONE)
+            turnScreenX = 0f;
+        if (Math.abs(turnScreenY) < GYRO_DEADZONE)
+            turnScreenY = 0f;
+        if (turnScreenX == 0f && turnScreenY == 0f)
+            return;
+        gyroPitch += turnScreenX * seconds;
+        gyroYaw += turnScreenY * seconds;
+        if (!gyroFramePosted && gyroChoreographer != null) {
+            gyroFramePosted = true;
+            gyroChoreographer.postFrameCallback(gyroFrame);
+        }
+    }
+
+    private void sendGyroTurn() {
+        float pitch = gyroPitch;
+        float yaw = gyroYaw;
+        gyroPitch = gyroYaw = 0f;
+        float dx = yaw * GYRO_MOUSE_PER_RADIAN * gyroSensitivityX;
+        float dy = pitch * GYRO_MOUSE_PER_RADIAN * gyroSensitivityY;
+        if (gyroInvertX)
+            dx = -dx;
+        if (gyroInvertY)
+            dy = -dy;
+        dx += gyroRemX;
+        dy += gyroRemY;
+        int ix = (int) dx;
+        int iy = (int) dy;
+        gyroRemX = dx - ix;
+        gyroRemY = dy - iy;
+        if (ix != 0 || iy != 0)
+            SDLActivity.onNativeMouse(0, 2, ix, iy, true);
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    }
+
     @Override
     protected void onPause() {
+        resumed = false;
         if (controls != null)
             controls.releaseAll();
+        stopGyro();
         // Before Android destroys the window's surface: the render thread lets go of
         // the GL context here, and takes the new surface back in onResume. A context
         // still bound to the destroyed surface is what made the game come back black.
@@ -104,7 +285,10 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         nativeSetPaused(false);
+        if (aiming)
+            startGyro();
         if (fpsView != null) {
             fpsHandler.removeCallbacks(fpsTick);
             fpsHandler.postDelayed(fpsTick, 1000);
@@ -113,6 +297,7 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        stopGyro();
         fpsHandler.removeCallbacks(fpsTick);
         super.onDestroy();
     }
@@ -129,6 +314,7 @@ public class GameActivity extends SDLActivity {
             if (controls != null)
                 controls.setGameState((state & 1) != 0, (state & 64) != 0, (state & 2) != 0,
                         (state & 4) != 0, (state & 8) != 0, (state & 16) != 0, (state & 32) != 0);
+            setAiming((state & 128) != 0);
             return true;
         }
         // The game reports a failed mission: (failures << 1) | skipAvailable, or

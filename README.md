@@ -57,7 +57,7 @@ Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadow
 - OpenAL Soft outputs through OpenSL ES. Ogg speech, radio and other streams decode with the vendored libogg and libvorbis. If a phone's audio output freezes the game, the launcher's **Sound** switch runs the silent null backend instead.
 - A virtual SDL game controller makes the game run in console mode even with no physical controller. A paired Bluetooth or USB controller is merged into the same pad 0, and the game's own Controller Setup menu works.
 - The User Track Player plays your own music as described above.
-- The launcher sets resolution, fullscreen, sound, FPS counter, on-screen controls, camera sensitivity, both camera invert axes and Shadows. The layout editor handles the touch controls.
+- The launcher sets resolution, fullscreen, sound, FPS counter, on-screen controls, camera sensitivity, both camera invert axes, gyro aiming with separate horizontal and vertical sensitivity and invert axes, and Shadows. The layout editor handles the touch controls.
 - Native arm64 plugins load from the game folder, `scripts/`, `plugins/` and `update/`, with `global.ini` options and name ordering. A plugin exports `InitializeASI`. Windows `.asi` and CLEO files do not load.
 
 The launcher's **Join the official Discord** button opens <https://discord.gg/q7F2nTwqey> for builds, updates and support.
@@ -85,6 +85,8 @@ The game runs with a virtual SDL game controller, so the console mapping works w
 | Start | Pause | Pause |
 
 In a vehicle, R3 is shown only when it has an action there: starting or operating a side job (Taxi, Paramedic, Firefighter, Vigilante, Burglary, Freight, Pimping or Bike Courier), hydraulic suspension, retractable landing gear, or the Cropduster/Stuntplane extras. In the PC front-end, the overlay sends the arrow keys, Enter and Escape that the menus already understand. The camera has no ring to draw, in the front-end or in play. A real controller still works alongside the touch pad.
+
+Turning on **Gyro aiming** in the launcher lets tilting the phone turn the camera while aiming: holding R1 on foot or in a drive-by, or using a scoped or first-person weapon. It is off by default and stops when the aim ends. The launcher has separate horizontal and vertical sensitivity and invert switches for it.
 
 ## Layout editor
 

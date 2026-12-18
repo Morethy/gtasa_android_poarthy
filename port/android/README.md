@@ -97,10 +97,11 @@ files are missing or incomplete, the launcher tells you before starting.
 - **Physical controllers.** A paired Bluetooth or USB controller is merged into
   the same pad 0, and the game's own Controller Setup menu works.
 - **Launcher.** Resolution, fullscreen, OpenGL ES 2 driver, sound, on-screen
-  controls, button size, opacity, camera sensitivity, both camera invert axes
-  and **Shadows** (Low / Off / High) are configurable. Its **Join the official
-  Discord** button opens <https://discord.gg/q7F2nTwqey> for builds, updates
-  and support.
+  controls, button size, opacity, camera sensitivity, both camera invert axes,
+  gyro aiming with separate horizontal and vertical sensitivity and invert
+  axes, and **Shadows** (Low / Off / High) are configurable. Its **Join the
+  official Discord** button opens <https://discord.gg/q7F2nTwqey> for builds,
+  updates and support.
 - **Diagnostics.** `GTA-SA/port.log` mirrors stdout/stderr, and the launcher's
   **Copy log** button copies the end of it, so a freeze can be reported without
   adb.
@@ -235,7 +236,12 @@ with the APK.
 | FPS counter | Show the drawn frame rate in the top-left corner. On by default. |
 | Button size | 70% to 140%. |
 | Opacity | 20% to 100%. |
-| Look sensitivity | 30% to 250%. |
+| Screen touch sensitivity | 30% to 250%. |
+| Invert camera left/right, up/down | Reverse the touch camera drag on either axis. |
+| Gyro aiming | Off by default. Tilt the phone to turn the camera while aiming with R1, a drive-by weapon, a scope or a first-person weapon. |
+| Gyro horizontal sensitivity | 30% to 250%. Turn speed when tilting left or right. |
+| Gyro vertical sensitivity | 30% to 250%. Turn speed when tilting up or down. |
+| Invert gyro left/right, up/down | Reverse the gyro aim on either axis. |
 
 The launcher also shows the installed version, the mod file count, the game
 file check, and the **Copy log** action.

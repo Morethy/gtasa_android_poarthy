@@ -2213,6 +2213,11 @@ int main(int argc, char **argv)
                     now |= 8;
                 if (pPlayerVehicle && PortVehicleUsesR3(pPlayerVehicle))
                     now |= 64;
+                // the camera the player asked for while aiming: on foot, in a car, or a scoped/first-person weapon
+                if (gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_field5c &&
+                    !CCutsceneMgr::IsCutsceneRunning() &&
+                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_NONE)
+                    now |= 128;
                 if (now != padState) {
                     padState = now;
                     SDL_AndroidSendMessage(0x8001, now);

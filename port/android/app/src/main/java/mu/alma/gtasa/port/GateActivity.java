@@ -102,6 +102,11 @@ public class GateActivity extends Activity {
     private boolean invertX;
     private boolean invertY;
     private int lookSensitivity;
+    private boolean gyroAim;
+    private boolean gyroInvertX;
+    private boolean gyroInvertY;
+    private int gyroSensitivityX;
+    private int gyroSensitivityY;
     private int shadowsIndex;
 
     private boolean filesReady;
@@ -343,6 +348,13 @@ public class GateActivity extends Activity {
         invertY = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false);
         lookSensitivity = Math.max(30, Math.min(250,
                 prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100)));
+        gyroAim = prefs.getBoolean(LauncherSettings.KEY_GYRO, false);
+        gyroInvertX = prefs.getBoolean(LauncherSettings.KEY_GYRO_INVERT_X, false);
+        gyroInvertY = prefs.getBoolean(LauncherSettings.KEY_GYRO_INVERT_Y, false);
+        gyroSensitivityX = Math.max(30, Math.min(250,
+                prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_X, 100)));
+        gyroSensitivityY = Math.max(30, Math.min(250,
+                prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_Y, 100)));
         shadowsIndex = shadowsIndex(prefs.getString(LauncherSettings.KEY_SHADOWS,
                 LauncherSettings.DEFAULT_SHADOWS));
     }
@@ -940,6 +952,22 @@ public class GateActivity extends Activity {
                 invertX, (row, checked) -> invertX = checked);
         addToggleRow(content, "Invert camera up/down", "Reverse vertical camera drag",
                 invertY, (row, checked) -> invertY = checked);
+
+        addSectionHeader(content, "GYROSCOPE AIM", 20, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "Gyro aiming", "Tilt the phone to aim while holding aim",
+                gyroAim, (row, checked) -> gyroAim = checked);
+        SliderView gyroX = new SliderView(this, "Gyro horizontal sensitivity",
+                "Turn speed for tilting left or right", 30, 250, gyroSensitivityX, 1, "%");
+        gyroX.setOnValueChangedListener((view, value) -> gyroSensitivityX = value);
+        content.addView(gyroX, matchWrap());
+        SliderView gyroY = new SliderView(this, "Gyro vertical sensitivity",
+                "Turn speed for tilting up or down", 30, 250, gyroSensitivityY, 1, "%");
+        gyroY.setOnValueChangedListener((view, value) -> gyroSensitivityY = value);
+        content.addView(gyroY, matchWrap());
+        addToggleRow(content, "Invert gyro left/right", "Reverse horizontal gyro aim",
+                gyroInvertX, (row, checked) -> gyroInvertX = checked);
+        addToggleRow(content, "Invert gyro up/down", "Reverse vertical gyro aim",
+                gyroInvertY, (row, checked) -> gyroInvertY = checked);
     }
 
     private void buildTouchRight(LinearLayout content) {
@@ -1456,6 +1484,11 @@ public class GateActivity extends Activity {
                 .putInt(LauncherSettings.KEY_LOOK_SENSITIVITY, lookSensitivity)
                 .putBoolean(LauncherSettings.KEY_LOOK_INVERT_X, invertX)
                 .putBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, invertY)
+                .putBoolean(LauncherSettings.KEY_GYRO, gyroAim)
+                .putInt(LauncherSettings.KEY_GYRO_SENSITIVITY_X, gyroSensitivityX)
+                .putInt(LauncherSettings.KEY_GYRO_SENSITIVITY_Y, gyroSensitivityY)
+                .putBoolean(LauncherSettings.KEY_GYRO_INVERT_X, gyroInvertX)
+                .putBoolean(LauncherSettings.KEY_GYRO_INVERT_Y, gyroInvertY)
                 .putString(LauncherSettings.KEY_SHADOWS, selectedShadows())
                 .apply();
     }
