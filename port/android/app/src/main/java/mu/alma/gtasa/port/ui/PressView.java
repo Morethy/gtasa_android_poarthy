@@ -128,11 +128,13 @@ public abstract class PressView extends View {
     }
 
     private void startRipple(float x, float y) {
+        if (rippleAnimator != null) {
+            rippleAnimator.cancel();
+            rippleAnimator = null;
+        }
         rippleX = x;
         rippleY = y;
         rippleProgress = 0f;
-        if (rippleAnimator != null)
-            rippleAnimator.cancel();
         rippleAnimator = ValueAnimator.ofFloat(0f, 1f);
         rippleAnimator.setDuration(320L);
         rippleAnimator.setInterpolator(RIPPLE_INTERPOLATOR);
@@ -187,28 +189,38 @@ public abstract class PressView extends View {
     }
 
     @Override
-    public boolean isInScrollingContainer() {
-        return false;
-    }
-
-    @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (!isEnabled() || !isClickable())
+            return super.onTouchEvent(event);
         int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN && isClickable() && isEnabled())
+        if (action == MotionEvent.ACTION_DOWN) {
             startRipple(event.getX(), event.getY());
-        boolean handled = super.onTouchEvent(event);
-        if (action == MotionEvent.ACTION_CANCEL) {
-            cancelPress();
-            return handled;
+            setPressed(true);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            boolean inside = event.getX() >= 0f && event.getX() < getWidth()
+                    && event.getY() >= 0f && event.getY() < getHeight();
+            if (inside != isPressed())
+                setPressed(inside);
+            invalidate();
+            return true;
         }
         if (action == MotionEvent.ACTION_UP) {
-            if (isPressed())
-                setPressed(false);
+            boolean inside = event.getX() >= 0f && event.getX() < getWidth()
+                    && event.getY() >= 0f && event.getY() < getHeight();
+            boolean wasPressed = isPressed();
+            setPressed(false);
             invalidate();
-        } else if (action == MotionEvent.ACTION_MOVE) {
-            invalidate();
+            if (wasPressed && inside && !post(this::performClick))
+                performClick();
+            return true;
         }
-        return handled;
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelPress();
+            return true;
+        }
+        return isPressed();
     }
 
     @Override
