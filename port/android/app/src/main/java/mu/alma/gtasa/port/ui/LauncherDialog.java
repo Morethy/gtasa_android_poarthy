@@ -45,6 +45,7 @@ public final class LauncherDialog {
     private final List<Integer> blockedImportance = new ArrayList<Integer>();
     private final List<Integer> blockedFocusability = new ArrayList<Integer>();
     private ScrollView scroll;
+    private View panel;
 
     private static final class Action {
         final String label;
@@ -112,6 +113,10 @@ public final class LauncherDialog {
         return overlayRoot;
     }
 
+    public View perfPanel() {
+        return panel;
+    }
+
     public String perfTitle() {
         return title;
     }
@@ -130,6 +135,7 @@ public final class LauncherDialog {
         ViewGroup host = overlayHost;
         overlayRoot = null;
         overlayHost = null;
+        panel = null;
         if (root != null) {
             root.clearFocus();
             if (host != null)
@@ -173,6 +179,7 @@ public final class LauncherDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final PanelLayout panel = new PanelLayout(context);
+        this.panel = panel;
         int pad = Ui.dpi(24f);
         panel.setPadding(pad, pad, pad, pad);
         panel.setBackground(Ui.rounded(Ui.DIALOG_SURFACE, Ui.BORDER_SUBTLE, 12f, 1f));

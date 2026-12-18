@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import mu.alma.gtasa.port.ui.ActionRow;
+import mu.alma.gtasa.port.ui.BackdropFrameLayout;
 import mu.alma.gtasa.port.ui.ChecklistRow;
 import mu.alma.gtasa.port.ui.Icons;
 import mu.alma.gtasa.port.ui.InfoRow;
@@ -113,7 +114,7 @@ public class GateActivity extends Activity {
     private final List<String> resolutionLabels = new ArrayList<String>();
     private int nativeWidth, nativeHeight;
 
-    private FrameLayout rootFrame;
+    private BackdropFrameLayout rootFrame;
     private FrameLayout launcherBackdrop;
     private View backdropScrim;
     private FrameLayout shellHost;
@@ -164,11 +165,12 @@ public class GateActivity extends Activity {
         resolutionIndex = clampResolutionIndex(savedResolutionIndex());
         CrashLog.i("GateActivity", "state and resolutions ok");
 
-        rootFrame = new FrameLayout(this);
+        rootFrame = new BackdropFrameLayout(this);
 
         launcherBackdrop = new FrameLayout(this);
         rootFrame.addView(launcherBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rootFrame.setBackdrop(launcherBackdrop);
 
         LauncherBackgroundView background = new LauncherBackgroundView(this);
         launcherBackdrop.addView(background, new FrameLayout.LayoutParams(
@@ -432,6 +434,8 @@ public class GateActivity extends Activity {
         }
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
+            rootFrame.setExclusion(openDialogs.isEmpty()
+                    ? null : openDialogs.get(openDialogs.size() - 1).perfPanel());
             if (openDialogs.isEmpty() && bakeScrim) {
                 backdropScrim.setVisibility(View.GONE);
                 launcherBackdrop.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -452,6 +456,7 @@ public class GateActivity extends Activity {
         dialog.setOverlayHost(rootFrame);
         PerfHarness.event("dialog.show.call");
         dialog.show();
+        rootFrame.setExclusion(dialog.perfPanel());
         PerfHarness.onDialogShown(this, dialog);
     }
 
