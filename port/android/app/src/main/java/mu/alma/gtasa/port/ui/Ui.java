@@ -16,8 +16,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
-import mu.alma.gtasa.port.CrashLog;
-
 /** Shared tokens, typefaces and small drawing helpers for the launcher UI. */
 public final class Ui {
     public static final int BG_BASE = 0xFF080605;
@@ -94,9 +92,6 @@ public final class Ui {
         compact = newCompact;
         if (!first)
             return;
-        CrashLog.i("Ui", "init start");
-        CrashLog.i("Ui", "metrics=" + metrics.widthPixels + "x" + metrics.heightPixels
-                + " density=" + density + " scaled=" + scaledDensity + " compact=" + compact);
         AssetManager assets = app.getAssets();
         SANS_REGULAR = load(assets, "fonts/inter_regular.ttf");
         SANS_MEDIUM = load(assets, "fonts/inter_medium.ttf");
@@ -104,12 +99,9 @@ public final class Ui {
         SANS_BOLD = load(assets, "fonts/inter_bold.ttf");
         MONO_REGULAR = load(assets, "fonts/jetbrains_mono_regular.ttf");
         MONO_MEDIUM = load(assets, "fonts/jetbrains_mono_medium.ttf");
-        CrashLog.i("Ui", "fonts loaded");
     }
 
     public static void configureFullscreenWindow(Window window) {
-        CrashLog.i("Window", "configureFullscreenWindow sdk=" + Build.VERSION.SDK_INT
-                + " window=" + (window != null));
         if (window == null)
             return;
         if (Build.VERSION.SDK_INT >= 30)
@@ -128,12 +120,9 @@ public final class Ui {
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             window.setAttributes(lp);
         }
-        CrashLog.i("Window", "configureFullscreenWindow done");
     }
 
     public static void hideSystemBars(Window window) {
-        CrashLog.i("SystemBars", "hideSystemBars sdk=" + Build.VERSION.SDK_INT
-                + " window=" + (window != null));
         if (window == null)
             return;
         int legacyFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -147,7 +136,6 @@ public final class Ui {
             WindowInsetsController controller = window.getInsetsController();
             if (controller == null)
                 controller = window.getDecorView().getWindowInsetsController();
-            CrashLog.i("SystemBars", "controller=" + (controller != null ? "ok" : "null"));
             if (controller != null) {
                 controller.setSystemBarsBehavior(
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -155,14 +143,12 @@ public final class Ui {
             }
         }
         window.getDecorView().setSystemUiVisibility(legacyFlags);
-        CrashLog.i("SystemBars", "hideSystemBars done");
     }
 
     private static Typeface load(AssetManager assets, String path) {
         try {
             return Typeface.createFromAsset(assets, path);
         } catch (RuntimeException e) {
-            CrashLog.i("Ui", "font fallback " + path + ": " + e);
             return Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
         }
     }

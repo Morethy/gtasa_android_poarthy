@@ -21,8 +21,6 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-import mu.alma.gtasa.port.PerfHarness;
-
 /** Custom warm-dark dialog with an edge-to-edge scrim, bounded scroll body and fixed actions. */
 public final class LauncherDialog {
     public static final int SCRIM = 0xB8050403;
@@ -312,10 +310,8 @@ public final class LauncherDialog {
         cancelPressFeedback(host);
         if (Build.VERSION.SDK_INT >= 28)
             root.setAccessibilityPaneTitle(title != null ? title : "Dialog");
-        PerfHarness.event("dialog.window.show.start");
         host.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        PerfHarness.event("dialog.window.show.end");
         root.requestApplyInsets();
         root.requestFocus();
         if (focusView != null) {

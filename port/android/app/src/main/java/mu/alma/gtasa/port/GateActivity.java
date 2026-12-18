@@ -81,7 +81,6 @@ public class GateActivity extends Activity {
     private static final int REQUEST_IMPORT_SAVES = 2;
     private static final int REQUEST_ADD_MUSIC = 3;
     private static final String DISCORD_URL = "https://discord.gg/q7F2nTwqey";
-    private static final String BUILD_CHANNEL = "private test";
 
     private static final int TAB_FILES = 0;
     private static final int TAB_SAVES_MUSIC = 1;
@@ -151,19 +150,15 @@ public class GateActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        CrashLog.i("Phase", "GateActivity.onCreate start");
         super.onCreate(savedInstanceState);
         Ui.init(this);
-        CrashLog.i("GateActivity", "Ui init ok");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setupWindow();
-        CrashLog.i("GateActivity", "window ok");
 
         prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
         loadState();
         buildResolutions();
         resolutionIndex = clampResolutionIndex(savedResolutionIndex());
-        CrashLog.i("GateActivity", "state and resolutions ok");
 
         rootFrame = new BackdropFrameLayout(this);
 
@@ -175,13 +170,11 @@ public class GateActivity extends Activity {
         LauncherBackgroundView background = new LauncherBackgroundView(this);
         launcherBackdrop.addView(background, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        CrashLog.i("GateActivity", "background ok");
 
         shellHost = new FrameLayout(this);
         launcherBackdrop.addView(shellHost, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildShell();
-        CrashLog.i("GateActivity", "shell ok");
 
         backdropScrim = new View(this);
         backdropScrim.setBackgroundColor(LauncherDialog.SCRIM);
@@ -207,30 +200,24 @@ public class GateActivity extends Activity {
 
         setContentView(rootFrame);
         getWindow().setBackgroundDrawable(null);
-        CrashLog.i("GateActivity", "content view ok");
         applyChromeInsets();
         autoDetectGameFolder();
         rootFrame.requestApplyInsets();
         updateStatus();
-        CrashLog.i("GateActivity", "onCreate complete");
-        PerfHarness.onGateReady(this);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        CrashLog.i("GateActivity", "onResume start");
         if (launching)
             launching = false;
         Ui.hideSystemBars(getWindow());
         updateStatus();
-        CrashLog.i("GateActivity", "onResume complete");
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        CrashLog.i("GateActivity", "focus=" + hasFocus);
         if (hasFocus)
             Ui.hideSystemBars(getWindow());
     }
@@ -238,7 +225,6 @@ public class GateActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        CrashLog.i("GateActivity", "onConfigurationChanged " + newConfig);
         Ui.hideSystemBars(getWindow());
         if (rootFrame != null)
             rootFrame.requestApplyInsets();
@@ -246,13 +232,11 @@ public class GateActivity extends Activity {
 
     @Override
     protected void onPause() {
-        CrashLog.i("Phase", "GateActivity.onPause start");
         super.onPause();
         saveSettings();
         if (layoutEditor != null)
             layoutEditor.layout().save(prefs);
         dismissDialogs();
-        CrashLog.i("GateActivity", "onPause complete");
     }
 
     @Override
@@ -286,9 +270,7 @@ public class GateActivity extends Activity {
     // ---- window, insets and state ---------------------------------------
 
     private void setupWindow() {
-        CrashLog.i("Window", "GateActivity setupWindow sdk=" + Build.VERSION.SDK_INT);
         Ui.configureFullscreenWindow(getWindow());
-        CrashLog.i("Window", "GateActivity setupWindow done");
     }
 
     private void readInsets(WindowInsets insets) {
@@ -451,13 +433,10 @@ public class GateActivity extends Activity {
                 rootFrame.invalidate();
                 rootFrame.postInvalidateOnAnimation();
             }
-            PerfHarness.onDialogDismissed(dialog);
         });
         dialog.setOverlayHost(rootFrame);
-        PerfHarness.event("dialog.show.call");
         dialog.show();
         rootFrame.setExclusion(dialog.perfPanel());
-        PerfHarness.onDialogShown(this, dialog);
     }
 
     private void dismissDialogs() {
@@ -470,7 +449,6 @@ public class GateActivity extends Activity {
     // ---- shell and tabs --------------------------------------------------
 
     private void buildShell() {
-        CrashLog.i("GateActivity", "buildShell start");
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shellHost.addView(shell, new FrameLayout.LayoutParams(
@@ -484,7 +462,6 @@ public class GateActivity extends Activity {
         tabBar.addTab("AUDIO");
         tabBar.addTab("TOUCH CONTROLS");
         tabBar.addTab("COMMUNITY");
-        CrashLog.i("GateActivity", "tabs created");
         tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
         tabScroll.setVerticalScrollBarEnabled(false);
@@ -545,31 +522,20 @@ public class GateActivity extends Activity {
         tabBar.setOnTabSelectedListener(this::switchTab);
         tabBar.selectTab(TAB_FILES, false);
         installTab(TAB_FILES, false);
-        CrashLog.i("GateActivity", "buildShell complete");
     }
 
     private void switchTab(int index) {
         if (index == currentTab)
             return;
-        PerfHarness.event("switchTab", index);
         installTab(index, true);
     }
 
     private void installTab(int tab, boolean animate) {
-        PerfHarness.event("installTab.start", tab);
-        CrashLog.i("GateActivity", "installTab start " + tab);
         currentTab = tab;
         clearTabFields();
-        PerfHarness.event("installTab.state.start");
         refreshStateFields();
-        PerfHarness.event("installTab.state.end");
         View newLeft = buildLeftContent(tab);
-        PerfHarness.event("installTab.leftBuilt", tab);
-        CrashLog.i("GateActivity", "left content built " + tab);
         View newRight = buildRightContent(tab);
-        PerfHarness.event("installTab.rightBuilt", tab);
-        CrashLog.i("GateActivity", "right content built " + tab);
-        PerfHarness.event("installTab.attach.start");
         final int generation = ++contentGeneration;
         if (animate) {
             transitionContent(leftHost, newLeft, tab, generation);
@@ -578,15 +544,12 @@ public class GateActivity extends Activity {
             replaceContentImmediately(leftHost, newLeft);
             replaceContentImmediately(rightHost, newRight);
         }
-        PerfHarness.event("installTab.attach.end");
         leftContent = newLeft;
         rightContent = newRight;
         updateFilesUi();
         updatePlayState();
         if (tabBar != null)
             tabBar.selectTab(tab, false);
-        CrashLog.i("GateActivity", "installTab complete " + tab);
-        PerfHarness.event("installTab.end", tab);
     }
 
     private void clearTabFields() {
@@ -693,8 +656,6 @@ public class GateActivity extends Activity {
         if (oldView == null) {
             newView.setAlpha(1f);
             host.addView(newView, fill());
-            PerfHarness.event("tab.content.swap", tab);
-            PerfHarness.event("tab.content.full", tab);
             return;
         }
         oldView.animate().cancel();
@@ -710,7 +671,6 @@ public class GateActivity extends Activity {
                 newView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 newView.setAlpha(0f);
                 host.addView(newView, fill());
-                PerfHarness.event("tab.content.swap", tab);
                 newView.animate().alpha(1f).setDuration(42L).withEndAction(new Runnable() {
                     @Override
                     public void run() {
@@ -718,7 +678,6 @@ public class GateActivity extends Activity {
                             return;
                         newView.setAlpha(1f);
                         newView.setLayerType(View.LAYER_TYPE_NONE, null);
-                        PerfHarness.event("tab.content.full", tab);
                     }
                 }).start();
             }
@@ -1098,8 +1057,7 @@ public class GateActivity extends Activity {
         content.addView(new InfoRow(this, "Renderer", null, "OpenGL ES 2"), matchWrap());
         TextView about = footnote(
                 "Uses your own copy of GTA San Andreas v1.0. The APK ships no game files."
-                        + "\n\nSupport and updates: discord.gg/q7F2nTwqey"
-                        + "\nBuild channel: " + BUILD_CHANNEL);
+                        + "\n\nSupport and updates: discord.gg/q7F2nTwqey");
         LinearLayout.LayoutParams lp = matchWrap();
         lp.topMargin = Ui.dpi(20f);
         content.addView(about, lp);
@@ -1223,7 +1181,6 @@ public class GateActivity extends Activity {
     }
 
     private void showResolutionDialog() {
-        PerfHarness.event("resolutionDialog.create.start");
         final LauncherDialog dialog = new LauncherDialog(this).setTitle("Resolution");
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -1240,10 +1197,8 @@ public class GateActivity extends Activity {
             });
             list.addView(row, matchWrap());
         }
-        PerfHarness.event("resolutionDialog.list.built");
         dialog.setContentView(list);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
-        PerfHarness.event("resolutionDialog.create.end");
         showDialog(dialog);
     }
 
@@ -1536,12 +1491,10 @@ public class GateActivity extends Activity {
     }
 
     private void startGame() {
-        CrashLog.i("Phase", "GateActivity.startGame");
         if (launching)
             return;
         saveSettings();
         File dir = currentDir();
-        CrashLog.i("GateActivity", "startGame dir=" + dir.getAbsolutePath());
         if (!hasStorageAccess()) {
             updateStatus();
             showStorageDialog();
@@ -1554,11 +1507,9 @@ public class GateActivity extends Activity {
         }
         if (!writeLauncherConf(dir))
             return;
-        CrashLog.i("GateActivity", "launcher.conf written; starting GameActivity");
         launching = true;
         updatePlayState();
         startActivity(new Intent(this, GameActivity.class));
-        CrashLog.i("GateActivity", "startActivity returned");
     }
 
     private void saveSettings() {

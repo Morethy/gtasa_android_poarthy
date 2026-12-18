@@ -16,9 +16,7 @@
 #include <android/log.h>
 #include <jni.h>
 
-#include <fcntl.h>
 #include <pthread.h>
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +30,7 @@
 /* Bumped with build.gradle's versionName: the launcher shows the same string, so a
  * report can tell a new build from an old one at a glance. */
 #ifndef PORT_VERSION
-#define PORT_VERSION "26.1.3.31-touch"
+#define PORT_VERSION "26.1.3-touch"
 #endif
 
 /* The folder the player copies the PC game into (GateActivity checks it too). */
@@ -114,52 +112,6 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadButton
 /* The same output, in the player's game folder: the launcher's Copy log action
  * reads it, so a freeze or a silent game can be diagnosed without adb. */
 static FILE *port_log;
-static int debug_log_fd = -1;
-
-static void debug_log(const char *fmt, ...)
-{
-    char text[2048];
-    va_list args;
-    int length;
-
-    if (debug_log_fd < 0)
-        return;
-    va_start(args, fmt);
-    length = vsnprintf(text, sizeof(text), fmt, args);
-    va_end(args);
-    if (length <= 0)
-        return;
-    if ((size_t)length >= sizeof(text))
-        length = (int)sizeof(text) - 1;
-    if (write(debug_log_fd, text, (size_t)length) < 0) {
-    }
-}
-
-static void debug_log_open(void)
-{
-    const char *external;
-    char path[1024];
-    time_t now;
-    struct tm when;
-    char stamp[64];
-
-    debug_log_fd = open("/sdcard/poarthy_crash.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
-    if (debug_log_fd < 0) {
-        external = SDL_AndroidGetExternalStoragePath();
-        if (external) {
-            snprintf(path, sizeof(path), "%s/poarthy_crash.log", external);
-            debug_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
-        }
-    }
-    if (debug_log_fd < 0)
-        return;
-    now = time(NULL);
-    localtime_r(&now, &when);
-    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &when);
-    debug_log("\n==== GTA SA Port %s native, %s, pid %d, file /sdcard/poarthy_crash.log ====\n",
-              PORT_VERSION, stamp, (int)getpid());
-    debug_log("native start: version=%s pid=%d\n", PORT_VERSION, (int)getpid());
-}
 
 static void port_log_open(const char *dir)
 {
@@ -182,21 +134,15 @@ static void port_log_open(const char *dir)
     fflush(port_log);
 }
 
-/* Written straight to port.log and /sdcard/poarthy_crash.log from a signal handler
- * (osw_linux.cpp's CrashHandler): the reader thread below dies with the process, so a
- * line sent through the pipe at crash time can be lost. Async-signal-safe: write and
- * fsync only, no stdio. */
+/* Written straight to port.log from a signal handler (osw_linux.cpp's CrashHandler):
+ * the reader thread below dies with the process, so a line sent through the pipe at
+ * crash time can be lost. Async-signal-safe: write and fsync only, no stdio. */
 void PortLogDirect(const char *text, int length)
 {
     if (port_log) {
         if (write(fileno(port_log), text, (size_t)length) < 0) {
         }
         fsync(fileno(port_log));
-    }
-    if (debug_log_fd >= 0) {
-        if (write(debug_log_fd, text, (size_t)length) < 0) {
-        }
-        fsync(debug_log_fd);
     }
     if (write(STDERR_FILENO, text, (size_t)length) < 0) {
     }
@@ -394,7 +340,6 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    debug_log_open();
     port_log_open(GAME_DIR);
     logcat_start();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "GTA SA Port %s", PORT_VERSION);
@@ -449,13 +394,6 @@ int main(int argc, char **argv)
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "video mode %s%s",
                         getenv("GTASA_PORT_VIDEOMODE") ? getenv("GTASA_PORT_VIDEOMODE") : "native",
                         getenv("GTASA_PORT_WINDOWED") ? " (windowed)" : " (fullscreen)");
-    debug_log("folders: data=%s user=%s\n", dir, user);
-    debug_log("video: mode=%s windowed=%s renderer=%s audio=%s shadows=%s\n",
-              getenv("GTASA_PORT_VIDEOMODE") ? getenv("GTASA_PORT_VIDEOMODE") : "native",
-              getenv("GTASA_PORT_WINDOWED") ? "yes" : "no",
-              getenv("GTASA_RENDERER") ? getenv("GTASA_RENDERER") : "default",
-              getenv("GTASA_PORT_AUDIO") ? getenv("GTASA_PORT_AUDIO") : "on",
-              getenv("GTASA_PORT_SHADOWS") ? getenv("GTASA_PORT_SHADOWS") : "default");
     fprintf(stderr, "GTA SA Port %s, audio %s\n", PORT_VERSION,
             getenv("GTASA_PORT_AUDIO") ? getenv("GTASA_PORT_AUDIO") : "on");
 
@@ -465,9 +403,7 @@ int main(int argc, char **argv)
     /* the game reads argc/argv for --data and friends; the folders are set above */
     args[0] = (char *)"gta_sa";
     args[1] = NULL;
-    debug_log("calling gtasa_main\n");
     result = gtasa_main(1, args);
-    debug_log("gtasa_main returned %d\n", result);
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "gtasa_main returned %d", result);
     return result;
