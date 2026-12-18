@@ -133,6 +133,7 @@ public abstract class PressView extends View {
         rippleProgress = 0f;
         if (rippleAnimator != null)
             rippleAnimator.cancel();
+        setLayerType(View.LAYER_TYPE_HARDWARE, null);
         rippleAnimator = ValueAnimator.ofFloat(0f, 1f);
         rippleAnimator.setDuration(320L);
         rippleAnimator.setInterpolator(RIPPLE_INTERPOLATOR);
@@ -147,12 +148,14 @@ public abstract class PressView extends View {
             @Override
             public void onAnimationEnd(Animator animation) {
                 rippleProgress = -1f;
+                setLayerType(View.LAYER_TYPE_NONE, null);
                 invalidate();
             }
 
             @Override
             public void onAnimationCancel(Animator animation) {
                 rippleProgress = -1f;
+                setLayerType(View.LAYER_TYPE_NONE, null);
             }
         });
         rippleAnimator.start();
