@@ -229,6 +229,10 @@ public final class LauncherDialog {
             scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
             scroller.setClipToPadding(true);
             scroller.setClipChildren(true);
+            scroller.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                if (scrollY != oldScrollY)
+                    cancelPressFeedback((ViewGroup) v);
+            });
             scroller.addView(body, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             scroll = scroller;

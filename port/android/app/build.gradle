@@ -19,7 +19,7 @@ android {
         applicationId 'mu.alma.gtasa.port'
         minSdk 24
         targetSdk 34
-        versionCode 26010400
+        versionCode 26010401
         versionName '26.1.4'
 
         ndk {

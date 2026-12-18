@@ -160,11 +160,12 @@ public abstract class PressView extends View {
     }
 
     public void cancelPress() {
+        boolean changed = false;
         if (rippleAnimator != null) {
             rippleAnimator.cancel();
             rippleAnimator = null;
+            changed = true;
         }
-        boolean changed = false;
         if (rippleProgress >= 0f) {
             rippleProgress = -1f;
             changed = true;
@@ -175,6 +176,19 @@ public abstract class PressView extends View {
         }
         if (changed)
             invalidate();
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        boolean changed = isPressed() != pressed;
+        super.setPressed(pressed);
+        if (changed)
+            invalidate();
+    }
+
+    @Override
+    public boolean isInScrollingContainer() {
+        return false;
     }
 
     @Override
@@ -190,6 +204,8 @@ public abstract class PressView extends View {
         if (action == MotionEvent.ACTION_UP) {
             if (isPressed())
                 setPressed(false);
+            invalidate();
+        } else if (action == MotionEvent.ACTION_MOVE) {
             invalidate();
         }
         return handled;
@@ -263,9 +279,6 @@ public abstract class PressView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (rippleAnimator != null) {
-            rippleAnimator.cancel();
-            rippleAnimator = null;
-        }
+        cancelPress();
     }
 }
