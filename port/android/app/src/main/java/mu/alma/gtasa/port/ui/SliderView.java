@@ -65,22 +65,6 @@ public final class SliderView extends View {
         this.listener = listener;
     }
 
-    public int perfValue() {
-        return value;
-    }
-
-    public int perfMin() {
-        return min;
-    }
-
-    public int perfMax() {
-        return max;
-    }
-
-    public int perfStep() {
-        return step;
-    }
-
     private int clamp(int v) {
         if (v < min)
             return min;

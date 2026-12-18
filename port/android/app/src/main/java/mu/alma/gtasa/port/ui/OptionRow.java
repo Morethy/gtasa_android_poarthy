@@ -48,10 +48,6 @@ public final class OptionRow extends PressView {
         invalidate();
     }
 
-    public boolean perfSelected() {
-        return selected;
-    }
-
     public void setShowDivider(boolean showDivider) {
         this.showDivider = showDivider;
         invalidate();

@@ -43,10 +43,6 @@ public final class ToggleRow extends PressView {
         this.listener = listener;
     }
 
-    public boolean perfChecked() {
-        return checked;
-    }
-
     private void animateTo(boolean value, boolean animate) {
         checked = value;
         float target = value ? 1f : 0f;

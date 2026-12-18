@@ -107,16 +107,8 @@ public final class LauncherDialog {
         return showing;
     }
 
-    public View perfDecor() {
-        return overlayRoot;
-    }
-
-    public View perfPanel() {
+    public View getPanel() {
         return panel;
-    }
-
-    public String perfTitle() {
-        return title;
     }
 
     public void show() {

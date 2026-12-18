@@ -417,7 +417,7 @@ public class GateActivity extends Activity {
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
             rootFrame.setExclusion(openDialogs.isEmpty()
-                    ? null : openDialogs.get(openDialogs.size() - 1).perfPanel());
+                    ? null : openDialogs.get(openDialogs.size() - 1).getPanel());
             if (openDialogs.isEmpty() && bakeScrim) {
                 backdropScrim.setVisibility(View.GONE);
                 launcherBackdrop.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -436,7 +436,7 @@ public class GateActivity extends Activity {
         });
         dialog.setOverlayHost(rootFrame);
         dialog.show();
-        rootFrame.setExclusion(dialog.perfPanel());
+        rootFrame.setExclusion(dialog.getPanel());
     }
 
     private void dismissDialogs() {
@@ -559,77 +559,6 @@ public class GateActivity extends Activity {
         checkStorage = null;
         checkUnmodded = null;
         resolutionRow = null;
-    }
-
-    int perfCurrentTab() {
-        return currentTab;
-    }
-
-    FrameLayout perfLeftHost() {
-        return leftHost;
-    }
-
-    FrameLayout perfRightHost() {
-        return rightHost;
-    }
-
-    ValueRow perfResolutionRow() {
-        return resolutionRow;
-    }
-
-    TabBar perfTabBar() {
-        return tabBar;
-    }
-
-    int perfResolutionIndex() {
-        return resolutionIndex;
-    }
-
-    int perfResolutionCount() {
-        return resolutionLabels.size();
-    }
-
-    void perfRestoreResolutionIndex(int index) {
-        resolutionIndex = clampResolutionIndex(index);
-        if (resolutionRow != null)
-            resolutionRow.setValue(resolutionSizeText());
-    }
-
-    boolean perfFilesReady() {
-        return filesReady;
-    }
-
-    boolean perfAccessGranted() {
-        return accessGranted;
-    }
-
-    String perfGameFolderPath() {
-        return gameFolderPath;
-    }
-
-    void perfRestoreGameFolderPath(String path) {
-        gameFolderPath = path == null ? LauncherSettings.DEFAULT_DIR : path;
-        updateStatus();
-    }
-
-    String perfSaveFolderPath() {
-        return saveFolder().getAbsolutePath();
-    }
-
-    String perfMusicFolderPath() {
-        return musicFolder().getAbsolutePath();
-    }
-
-    File perfLogFile() {
-        return logFile();
-    }
-
-    TouchLayoutEditorView perfLayoutEditor() {
-        return layoutEditor;
-    }
-
-    void perfDiscardLayoutEditor() {
-        closeLayoutEditor();
     }
 
     private FrameLayout.LayoutParams fill() {
