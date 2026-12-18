@@ -295,6 +295,7 @@ public final class LauncherDialog {
         if (context instanceof Activity)
             previousFocus = ((Activity) context).getCurrentFocus();
         blockSiblings(host);
+        cancelPressFeedback(host);
         if (Build.VERSION.SDK_INT >= 28)
             root.setAccessibilityPaneTitle(title != null ? title : "Dialog");
         PerfHarness.event("dialog.window.show.start");
@@ -355,6 +356,16 @@ public final class LauncherDialog {
             }
             child.setImportantForAccessibility(
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+    }
+
+    private static void cancelPressFeedback(View view) {
+        if (view instanceof PressView) {
+            ((PressView) view).cancelPress();
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                cancelPressFeedback(group.getChildAt(i));
         }
     }
 

@@ -132,13 +132,35 @@ public abstract class PressView extends View {
         invalidate();
     }
 
+    public void cancelPress() {
+        if (rippleAnimator != null) {
+            rippleAnimator.cancel();
+            rippleAnimator = null;
+        }
+        boolean changed = false;
+        if (rippleProgress >= 0f) {
+            rippleProgress = -1f;
+            changed = true;
+        }
+        if (isPressed()) {
+            setPressed(false);
+            changed = true;
+        }
+        if (changed)
+            invalidate();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN && isClickable() && isEnabled())
             startRipple(event.getX(), event.getY());
         boolean handled = super.onTouchEvent(event);
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelPress();
+            return handled;
+        }
+        if (action == MotionEvent.ACTION_UP) {
             if (isPressed())
                 setPressed(false);
             invalidate();
