@@ -1240,6 +1240,7 @@ public class GateActivity extends Activity {
             });
             list.addView(row, matchWrap());
         }
+        list.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         PerfHarness.event("resolutionDialog.list.built");
         dialog.setContentView(list);
         dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
