@@ -412,8 +412,12 @@ public class GateActivity extends Activity {
 
     private void showDialog(LauncherDialog dialog) {
         openDialogs.add(dialog);
+        if (shellHost != null)
+            shellHost.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
+            if (openDialogs.isEmpty() && shellHost != null)
+                shellHost.setLayerType(View.LAYER_TYPE_NONE, null);
             Ui.hideSystemBars(getWindow());
             if (resolutionRow != null) {
                 resolutionRow.setPressed(false);
