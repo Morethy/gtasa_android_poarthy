@@ -25,7 +25,7 @@ import mu.alma.gtasa.port.PerfHarness;
 
 /** Custom warm-dark dialog with an edge-to-edge scrim, bounded scroll body and fixed actions. */
 public final class LauncherDialog {
-    private static final int SCRIM = 0xB8050403;
+    public static final int SCRIM = 0xB8050403;
 
     private final Context context;
     private final List<Action> actions = new ArrayList<Action>();
@@ -39,6 +39,7 @@ public final class LauncherDialog {
     private ViewGroup overlayHost;
     private View overlayRoot;
     private boolean showing;
+    private boolean scrimBaked;
     private View previousFocus;
     private final List<View> blockedSiblings = new ArrayList<View>();
     private final List<Integer> blockedImportance = new ArrayList<Integer>();
@@ -98,6 +99,11 @@ public final class LauncherDialog {
         return this;
     }
 
+    public LauncherDialog setScrimBaked(boolean baked) {
+        scrimBaked = baked;
+        return this;
+    }
+
     public boolean isShowing() {
         return showing;
     }
@@ -151,7 +157,8 @@ public final class LauncherDialog {
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
 
         View scrim = new View(context);
-        scrim.setBackgroundColor(SCRIM);
+        if (!scrimBaked)
+            scrim.setBackgroundColor(SCRIM);
         scrim.setClickable(true);
         scrim.setFocusable(false);
         scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

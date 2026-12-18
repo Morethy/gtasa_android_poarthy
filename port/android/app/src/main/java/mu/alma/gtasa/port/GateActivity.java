@@ -114,6 +114,8 @@ public class GateActivity extends Activity {
     private int nativeWidth, nativeHeight;
 
     private FrameLayout rootFrame;
+    private FrameLayout launcherBackdrop;
+    private View backdropScrim;
     private FrameLayout shellHost;
     private TabBar tabBar;
     private HorizontalScrollView tabScroll;
@@ -165,16 +167,26 @@ public class GateActivity extends Activity {
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(Ui.BG_BASE);
 
+        launcherBackdrop = new FrameLayout(this);
+        rootFrame.addView(launcherBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LauncherBackgroundView background = new LauncherBackgroundView(this);
-        rootFrame.addView(background, new FrameLayout.LayoutParams(
+        launcherBackdrop.addView(background, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         CrashLog.i("GateActivity", "background ok");
 
         shellHost = new FrameLayout(this);
-        rootFrame.addView(shellHost, new FrameLayout.LayoutParams(
+        launcherBackdrop.addView(shellHost, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildShell();
         CrashLog.i("GateActivity", "shell ok");
+
+        backdropScrim = new View(this);
+        backdropScrim.setBackgroundColor(LauncherDialog.SCRIM);
+        backdropScrim.setVisibility(View.GONE);
+        launcherBackdrop.addView(backdropScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         toast = new LauncherToast(this);
         FrameLayout.LayoutParams toastLp = new FrameLayout.LayoutParams(
@@ -412,8 +424,18 @@ public class GateActivity extends Activity {
 
     private void showDialog(LauncherDialog dialog) {
         openDialogs.add(dialog);
+        boolean bakeScrim = layoutEditor == null || layoutEditor.getParent() == null;
+        dialog.setScrimBaked(bakeScrim);
+        if (bakeScrim) {
+            backdropScrim.setVisibility(View.VISIBLE);
+            launcherBackdrop.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
         dialog.setOnDismissListener(() -> {
             openDialogs.remove(dialog);
+            if (openDialogs.isEmpty() && bakeScrim) {
+                backdropScrim.setVisibility(View.GONE);
+                launcherBackdrop.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
             Ui.hideSystemBars(getWindow());
             if (resolutionRow != null) {
                 resolutionRow.setPressed(false);
