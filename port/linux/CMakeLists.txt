@@ -176,7 +176,7 @@ if(APPLE)
   target_compile_definitions(gtasa_port_flags INTERFACE PLATFORM_MACOS)
 endif()
 target_compile_options(gtasa_port_flags INTERFACE
-  ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS} -fno-strict-aliasing
+  ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS} -fno-strict-aliasing -fno-omit-frame-pointer
   # char is signed, as on x86 (cl's default; RenderWare, the libraries and the port's own code were written on it), where
   # arm64's is unsigned; the game's units add -funsigned-char after this (build.py's /J)
   -fsigned-char
@@ -502,7 +502,8 @@ endif()
 set(PLATFORM_GAME_SOURCES platform/osw_linux.cpp platform/cdstream_linux.cpp platform/aliases.cpp ${WINDOW_SOURCE}
     ${RENDER_SOURCE})
 set(PLATFORM_SOURCES platform/win32.cpp platform/crt.c platform/paths.cpp platform/settings.cpp platform/dinput_port.cpp
-    platform/diagnostics.cpp platform/hang_watchdog.cpp platform/modloader.cpp platform/asi_loader.cpp platform/mission_tools.cpp
+    platform/diagnostics.cpp platform/hang_watchdog.cpp platform/crash_report.cpp platform/modloader.cpp
+    platform/asi_loader.cpp platform/mission_tools.cpp
     platform/shadow_quality.cpp ${MOVIE_SOURCE}
     ${PLATFORM_GAME_SOURCES})
 if(USERTRACKS_FFMPEG)

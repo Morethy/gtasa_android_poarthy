@@ -65,7 +65,7 @@ add_subdirectory("${REPO_ROOT}/port/android/game" "${CMAKE_BINARY_DIR}/game")
 add_library(main SHARED main.c ${GTASA_CORE_OBJECTS})
 set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)
 
-target_compile_options(main PRIVATE -Wall -Wextra -O2)
+target_compile_options(main PRIVATE -Wall -Wextra -O2 -fno-omit-frame-pointer)
 
 # c++_static and c++abi first: the NDK's static C++ runtime, linked into libmain.so itself
 # so the APK needs no libc++_shared.so, and the game does not borrow the copies SDL2 may
