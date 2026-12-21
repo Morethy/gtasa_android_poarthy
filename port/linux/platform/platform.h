@@ -3,6 +3,7 @@
 // osw_linux.cpp defines on top of this (docs/linux-port.md, phase 1).
 #pragma once
 
+#include <signal.h>
 #include <string>
 
 // A game path (backslashes, any case) as the file on disk, resolved against the working directory (win32.cpp)
@@ -55,6 +56,16 @@ void PortWaitNote(const char *what, const void *object = 0);
 // A code address as "<address> <function>+<offset>", named from the exe's symbols file or the library's (for a trace's
 // caller)
 void PortDescribeAddress(const void *address, char *text, unsigned size);
+
+// ---- crash report (crash_report.cpp) ----
+// Writes the fatal signal's reason, device and hardware details, runtime state, registers, stack and
+// executable mappings to port.log (Android) or stderr and crash.log (desktop). `details` is the already-formatted
+// game/renderer state. Called from CrashHandler on the alternate signal stack.
+void PortCrashReport(int signal, siginfo_t *info, void *context, const char *details);
+// Takes a snapshot of device, hardware and environment details before a crash; `logPath` is the desktop crash log
+// (NULL or ignored on Android, where port.log is the log).
+extern "C" void PortCrashPrepare(const char *logPath);
+extern "C" void PortCrashSetVersion(const char *version);
 
 // A test pad file's "screenshot <file>" (window_sdl2.cpp): the next swapped frame's back buffer as a PPM. The
 // renderer takes the request on its thread: true with the file's name if there is one (#4681)

@@ -38,6 +38,10 @@
 
 extern int gtasa_main(int argc, char **argv);
 
+/* crash_report.cpp (the Linux port's platform layer): names the build and snapshots device details. */
+extern void PortCrashSetVersion(const char *version);
+extern void PortCrashPrepare(const char *logPath);
+
 /* The touch overlay's virtual game controller (platform/window_sdl2.cpp). The pad is
  * attached when the window starts; these two calls move its sticks and press its
  * buttons, so the game runs in its console mode without a physical controller. */
@@ -112,6 +116,7 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadButton
 /* The same output, in the player's game folder: the launcher's Copy log action
  * reads it, so a freeze or a silent game can be diagnosed without adb. */
 static FILE *port_log;
+static int port_log_fd = -1;
 
 static void port_log_open(const char *dir)
 {
@@ -126,6 +131,7 @@ static void port_log_open(const char *dir)
     port_log = fopen(path, "a");
     if (!port_log)
         return;  /* no storage access, or a folder that is not there: logcat only */
+    port_log_fd = fileno(port_log);
     now = time(NULL);
     localtime_r(&now, &when);
     strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &when);
@@ -139,12 +145,23 @@ static void port_log_open(const char *dir)
  * crash time can be lost. Async-signal-safe: write and fsync only, no stdio. */
 void PortLogDirect(const char *text, int length)
 {
-    if (port_log) {
-        if (write(fileno(port_log), text, (size_t)length) < 0) {
+    int fd = port_log_fd;
+    if (fd >= 0) {
+        int offset = 0;
+        while (offset < length) {
+            ssize_t n = write(fd, text + offset, (size_t)(length - offset));
+            if (n <= 0)
+                break;
+            offset += (int)n;
         }
-        fsync(fileno(port_log));
+        fsync(fd);
     }
-    if (write(STDERR_FILENO, text, (size_t)length) < 0) {
+    int offset = 0;
+    while (offset < length) {
+        ssize_t n = write(STDERR_FILENO, text + offset, (size_t)(length - offset));
+        if (n <= 0)
+            break;
+        offset += (int)n;
     }
 }
 
@@ -340,6 +357,7 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+    PortCrashSetVersion(PORT_VERSION);
     port_log_open(GAME_DIR);
     logcat_start();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "GTA SA Port %s", PORT_VERSION);
@@ -399,6 +417,8 @@ int main(int argc, char **argv)
 
     if (chdir(dir) != 0)
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "chdir %s failed", dir);
+
+    PortCrashPrepare(NULL);
 
     /* the game reads argc/argv for --data and friends; the folders are set above */
     args[0] = (char *)"gta_sa";

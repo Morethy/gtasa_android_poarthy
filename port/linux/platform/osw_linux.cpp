@@ -1925,14 +1925,24 @@ static void DescribeGameForHang(char *text, unsigned size)
              FrontEndMenuManager.m_field5c ? ", in the menu" : "", CLoadingScreen::IsActive() ? ", loading" : "");
 }
 
-// A crash prints the game state and a backtrace to stderr (no Windows crash dialog to fall back on).
-// On Android the stderr pipe's reader dies with the process, so the report also goes straight
-// to port.log (main.c's PortLogDirect); the addresses are the module's, for addr2line after the fact.
-#if defined(__ANDROID__)
-extern "C" void PortLogDirect(const char *text, int length);
-static void CrashWrite(const char *text)
+// A crash writes the full report (crash_report.cpp): on Android straight to port.log, on the desktop to
+// stderr and crash.log. The report carries the signal, fault address, device and hardware details, runtime
+// state, registers, a stack trace with module offsets and the executable mappings.
+#if defined(__linux__)
+static void CrashHandler(int signal, siginfo_t *info, void *context)
 {
-    PortLogDirect(text, (int)strlen(text));
+    char game[256];
+    char details[1024];
+    DescribeGameForHang(game, sizeof(game));
+    const char *requested = getenv("GTASA_RENDERER");
+    const char *description = PortRenderDescription();
+    const char *failure = PortRenderFailure();
+    snprintf(details, sizeof(details), "game: %s\nrenderer: requested %s%s%s%s%s\n", game,
+             requested ? requested : "default", description && description[0] ? ", " : "",
+             description && description[0] ? description : "",
+             failure && failure[0] ? ", failure: " : "", failure && failure[0] ? failure : "");
+    PortCrashReport(signal, info, context, details);
+    _exit(128 + signal);
 }
 #else
 static void CrashWrite(const char *text)
@@ -1940,13 +1950,12 @@ static void CrashWrite(const char *text)
     if (write(2, text, strlen(text)) < 0) {
     }
 }
-#endif
 
 static void CrashHandler(int signal, siginfo_t *info, void *context)
 {
     void *frames[64];
     char text[512];
-    uintptr_t pc = 0, base = 0;
+    uintptr_t pc = 0;
     int length, i, count;
 
 #if defined(__aarch64__)
@@ -1961,34 +1970,39 @@ static void CrashHandler(int signal, siginfo_t *info, void *context)
 
     count = backtrace(frames, 64);
     for (i = 0; i < count; i++) {
-#if defined(__ANDROID__)
-        Dl_info symbol;
-        uintptr_t address = (uintptr_t)frames[i];
-        const char *name = "?";
-        unsigned long offset = 0;
-        memset(&symbol, 0, sizeof(symbol));
-        if (dladdr(frames[i], &symbol)) {
-            if (!base && symbol.dli_fbase)
-                base = (uintptr_t)symbol.dli_fbase;
-            if (symbol.dli_sname) {
-                name = symbol.dli_sname;
-                offset = (unsigned long)(address - (uintptr_t)symbol.dli_saddr);
-            } else {
-                name = symbol.dli_fname ? symbol.dli_fname : "?";
-                offset = (unsigned long)(address - (uintptr_t)symbol.dli_fbase);
-            }
-        }
-        length = snprintf(text, sizeof(text), "  #%02d %p %s+0x%lx\n", i, (void *)address, name, offset);
-        CrashWrite(text);
-#else
         length = snprintf(text, sizeof(text), "  #%02d %p\n", i, frames[i]);
         CrashWrite(text);
-#endif
     }
 
-    length = snprintf(text, sizeof(text), "*** CRASH END base %p (port.log is the game folder's)\n", (void *)base);
+    length = snprintf(text, sizeof(text), "*** CRASH END\n");
     CrashWrite(text);
     _exit(128 + signal);
+}
+#endif
+
+static void InstallCrashHandler()
+{
+    static bool installed;
+    if (installed)
+        return;
+    installed = true;
+    PortCrashPrepare(NULL);
+    // on a stack of its own, as a crash may be the stack's
+    static char crashStack[65536];
+    stack_t alternate;
+    alternate.ss_sp = crashStack;
+    alternate.ss_size = sizeof(crashStack);
+    alternate.ss_flags = 0;
+    sigaltstack(&alternate, NULL);
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = CrashHandler;
+    action.sa_flags = SA_ONSTACK | SA_RESETHAND | SA_SIGINFO;
+    sigaction(SIGSEGV, &action, NULL);
+    sigaction(SIGBUS, &action, NULL);
+    sigaction(SIGFPE, &action, NULL);
+    sigaction(SIGABRT, &action, NULL);
+    sigaction(SIGILL, &action, NULL);
 }
 
 #if !defined(__APPLE__) && !defined(__ANDROID__)  // Mach-O and Android have no __executable_start
@@ -2019,6 +2033,11 @@ int main(int argc, char **argv)
     bool rateTrace = portRateTrace = getenv("GTASA_PORT_RATE") != NULL;
     int cmdShow = 1;  // WinMain's (SW_SHOWNORMAL): CreateVideoPlayer takes it and doesn't use it
 
+#if !defined(__ANDROID__)
+    PortCrashSetVersion("desktop port");
+#endif
+    InstallCrashHandler();
+
     // the window and GL context only, then out (CI's check of the renderer's start with no game files)
     if (getenv("GTASA_PORT_RENDER_CHECK"))
         return PortWindowRenderCheck();
@@ -2030,6 +2049,8 @@ int main(int argc, char **argv)
     // the game's folder, before anything reads it (CFileMgr::Initialise takes the working directory)
     if (!PortSelectDataDirectory(&argc, argv))
         return 1;
+    // the desktop crash log goes in the game folder (the working directory); Android writes to port.log
+    PortCrashPrepare("crash.log");
 
     // The Android build is unmodded: the modloader is not initialised, so nothing
     // in GTA-SA/modloader/ can replace a game file. The desktop builds keep it.
@@ -2041,23 +2062,6 @@ int main(int argc, char **argv)
     // the game opens anything
     PortAsiLoaderInitialise();
 
-    {
-        // on a stack of its own, as a crash may be the stack's
-        static char crashStack[65536];
-        stack_t alternate;
-        alternate.ss_sp = crashStack;
-        alternate.ss_size = sizeof(crashStack);
-        alternate.ss_flags = 0;
-        sigaltstack(&alternate, NULL);
-        struct sigaction action;
-        memset(&action, 0, sizeof(action));
-        action.sa_sigaction = CrashHandler;
-        action.sa_flags = SA_ONSTACK | SA_RESETHAND | SA_SIGINFO;
-        sigaction(SIGSEGV, &action, NULL);
-        sigaction(SIGBUS, &action, NULL);
-        sigaction(SIGFPE, &action, NULL);
-        sigaction(SIGABRT, &action, NULL);
-    }
     PortHangWatchdogStart(DescribeGameForHang);
 
     if (!PortWindowInitialise())

@@ -104,7 +104,12 @@ files are missing or incomplete, the launcher tells you before starting.
   updates and support.
 - **Diagnostics.** `GTA-SA/port.log` mirrors stdout/stderr, and the launcher's
   **Copy log** button copies the end of it, so a freeze can be reported without
-  adb.
+  adb. On a native crash the crash handler appends the signal, fault address,
+  device and hardware details, runtime state, registers, a stack trace with
+  module offsets and the executable mappings straight to `port.log`. Java
+  crashes append their exception and stack trace there too.
+- **Crash log on the desktop builds.** The Linux and macOS ports write the same
+  native crash report to `crash.log` in the game folder and to stderr.
 - **No game assets in the APK.** The APK is the engine and the Android shell
   only.
 
@@ -258,7 +263,8 @@ file check, and the **Copy log** action.
   **Export saves** to `Download/GTA-SA-Port/saves/`.
 - **`launcher.conf`** is in the app's private files folder.
 - **`port.log`** is in the game folder (`GTA-SA/port.log`) and mirrors the
-  game's stdout/stderr. **Copy log** copies the last part of it.
+  game's stdout/stderr. **Copy log** copies the last part of it. Crash reports
+  are appended here too.
 
 If the game freezes, the log is the first thing to send. It records the port
 version, the audio choice, whether the touch pad attached, and the game's own

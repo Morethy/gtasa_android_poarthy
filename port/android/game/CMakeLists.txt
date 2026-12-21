@@ -71,6 +71,7 @@ target_compile_options(gtasa_port_flags INTERFACE
     -fno-strict-aliasing
     -fsigned-char
     -ffp-contract=off
+    -fno-omit-frame-pointer
     "SHELL:-isystem ${PORT_LINUX}/include"
     "SHELL:-include ${PORT_LINUX}/include/gtasa_linux_compat.h"
     $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti>
@@ -180,6 +181,7 @@ set(PLATFORM_SOURCES
     ${PORT_LINUX}/platform/dinput_port.cpp
     ${PORT_LINUX}/platform/diagnostics.cpp
     ${PORT_LINUX}/platform/hang_watchdog.cpp
+    ${PORT_LINUX}/platform/crash_report.cpp
     ${PORT_LINUX}/platform/modloader.cpp
     ${PORT_LINUX}/platform/asi_loader.cpp
     ${PORT_LINUX}/platform/mission_tools.cpp
