@@ -45,7 +45,6 @@ public class TouchControlsView extends View implements Runnable {
     private static final class Control {
         final TouchLayout.Button button;
         final Set<Integer> pointers = new HashSet<Integer>();
-        boolean latched;
         boolean toggled;
         boolean active;
 
@@ -206,9 +205,8 @@ public class TouchControlsView extends View implements Runnable {
         int oldStickMode = stickMode();
         activeMask = mask;
         for (Control c : controls) {
-            if (!isShown(c.button) && (!c.pointers.isEmpty() || c.latched || c.toggled)) {
+            if (!isShown(c.button) && (!c.pointers.isEmpty() || c.toggled)) {
                 c.pointers.clear();
-                c.latched = false;
                 c.toggled = false;
             }
             updateControlActive(c);
@@ -366,7 +364,7 @@ public class TouchControlsView extends View implements Runnable {
 
     private void updateControlActive(Control c) {
         TouchLayout.Button b = c.button;
-        boolean want = isShown(b) && (b.toggle ? c.toggled : (!c.pointers.isEmpty() || c.latched));
+        boolean want = isShown(b) && (b.toggle ? c.toggled : !c.pointers.isEmpty());
         if (want == c.active)
             return;
         c.active = want;
@@ -477,36 +475,9 @@ public class TouchControlsView extends View implements Runnable {
 
         collectHits(x, y);
         if (!hitScratch.isEmpty()) {
-            // A drag that starts on a mouse button also turns the camera.
-            if (canLook() && lookPointer == -1) {
-                Control mouseControl = null;
-                float best = Float.MAX_VALUE;
-                for (Control c : hitScratch) {
-                    if (!c.button.isMouse() || c.button.toggle)
-                        continue;
-                    RectF r = TouchRenderer.rect(c.button, width, height);
-                    float d = Math.max(Math.abs(x - r.centerX()) / Math.max(1f, r.width()),
-                            Math.abs(y - r.centerY()) / Math.max(1f, r.height()));
-                    if (d < best) {
-                        best = d;
-                        mouseControl = c;
-                    }
-                }
-                if (mouseControl != null) {
-                    mouseControl.pointers.add(id);
-                    mouseControl.latched = true;
-                    updateControlActive(mouseControl);
-                    lookPointer = id;
-                    beginLook(x, y);
-                    return;
-                }
-            }
             for (Control c : hitScratch) {
                 if (c.button.toggle) {
                     c.toggled = !c.toggled;
-                    updateControlActive(c);
-                } else if (c.button.isMouse() && !c.latched && lookPointer != -1) {
-                    c.pointers.add(id);
                     updateControlActive(c);
                 } else {
                     c.pointers.add(id);
@@ -559,9 +530,7 @@ public class TouchControlsView extends View implements Runnable {
     private void slide(int pointerId, float x, float y) {
         collectHits(x, y);
         for (Control c : controls) {
-            if (!c.button.isMouse() && c.button.toggle)
-                continue;
-            if (c.button.toggle || c.latched)
+            if (c.button.toggle)
                 continue;
             boolean inside = hitScratch.contains(c);
             boolean had = c.pointers.contains(pointerId);
@@ -579,11 +548,6 @@ public class TouchControlsView extends View implements Runnable {
         int id = event.getPointerId(index);
         for (Control c : controls) {
             boolean had = c.pointers.remove(id);
-            if (c.latched) {
-                c.pointers.remove(id);
-                c.latched = false;
-                had = true;
-            }
             if (had)
                 updateControlActive(c);
         }
@@ -599,7 +563,6 @@ public class TouchControlsView extends View implements Runnable {
             for (Integer id : new ArrayList<Integer>(c.pointers)) {
                 if (event.findPointerIndex(id) == -1) {
                     c.pointers.remove(id);
-                    c.latched = false;
                     changed = true;
                 }
             }
@@ -814,7 +777,6 @@ public class TouchControlsView extends View implements Runnable {
         }
         for (Control c : controls) {
             c.pointers.clear();
-            c.latched = false;
             c.toggled = false;
             c.active = false;
         }
