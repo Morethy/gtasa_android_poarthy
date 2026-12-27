@@ -61,9 +61,9 @@ final class TouchLayoutEditorView extends View {
         setFocusable(true);
         selectPaint.setStyle(Paint.Style.STROKE);
         selectPaint.setStrokeWidth(dp(3f));
-        selectPaint.setColor(Ui.ACCENT);
+        selectPaint.setColor(Ui.LINK);
         handlePaint.setStyle(Paint.Style.FILL);
-        handlePaint.setColor(Ui.ACCENT);
+        handlePaint.setColor(Ui.LINK);
         handleStroke.setStyle(Paint.Style.STROKE);
         handleStroke.setStrokeWidth(dp(1.5f));
         handleStroke.setColor(Ui.TEXT_ON_LIGHT);
@@ -75,6 +75,15 @@ final class TouchLayoutEditorView extends View {
 
     void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    void setJoystickEnabled(boolean enabled) {
+        if (joystickEnabled == enabled)
+            return;
+        joystickEnabled = enabled;
+        if (!enabled)
+            joystickSelected = false;
+        changed();
     }
 
     TouchLayout layout() {

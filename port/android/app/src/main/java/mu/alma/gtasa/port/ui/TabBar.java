@@ -127,7 +127,7 @@ public final class TabBar extends ViewGroup {
             radius = Ui.dp(8f);
             textWidth = Ui.measureSpaced(textPaint, label, 0.06f);
             setContentDescription(label);
-            setRippleColor(0xFFFFF0E1);
+            setRippleColor(Ui.TEXT_PRIMARY);
         }
 
         void setSelectedState(boolean selected) {

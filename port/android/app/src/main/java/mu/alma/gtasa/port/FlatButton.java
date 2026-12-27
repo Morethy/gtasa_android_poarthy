@@ -37,7 +37,7 @@ final class FlatButton extends View {
         border.setStrokeWidth(dp(1f));
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(dp(2f));
-        ring.setColor(Ui.ACCENT);
+        ring.setColor(Ui.LINK);
         setClickable(true);
         setFocusable(true);
     }

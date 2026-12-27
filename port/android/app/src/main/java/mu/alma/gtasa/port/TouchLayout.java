@@ -247,15 +247,7 @@ final class TouchLayout {
         // Esc: pause and back, in every situation
         l.add(key("ESC", KeyEvent.KEYCODE_ESCAPE, 0.53f, 0.38f, 0.135f, 0.135f, SIT_ALL, false));
 
-        // On foot and conversations
-        l.add(key("W", KeyEvent.KEYCODE_W, 0.15f, 0.64f, 0.135f, 0.135f,
-                SIT_ON_FOOT | SIT_CONVERSATION, false));
-        l.add(key("A", KeyEvent.KEYCODE_A, 0.09f, 0.78f, 0.135f, 0.135f,
-                SIT_ON_FOOT | SIT_CONVERSATION, false));
-        l.add(key("S", KeyEvent.KEYCODE_S, 0.15f, 0.91f, 0.135f, 0.135f,
-                SIT_ON_FOOT | SIT_CONVERSATION, false));
-        l.add(key("D", KeyEvent.KEYCODE_D, 0.21f, 0.78f, 0.135f, 0.135f,
-                SIT_ON_FOOT | SIT_CONVERSATION, false));
+        // On foot and conversations: the joystick moves, these keys act
         l.add(key("SPACE", KeyEvent.KEYCODE_SPACE, 0.90f, 0.83f, 0.293f, 0.252f,
                 SIT_ON_FOOT | SIT_CONVERSATION, false));
         l.add(key("L SHIFT", KeyEvent.KEYCODE_SHIFT_LEFT, 0.77f, 0.75f, 0.251f, 0.209f,
@@ -276,11 +268,9 @@ final class TouchLayout {
         l.add(key("V", KeyEvent.KEYCODE_V, 0.40f, 0.65f, 0.123f, 0.123f,
                 SIT_ON_FOOT | SIT_DRIVING, false));
 
-        // Driving: separate copies of W, A, S, D and Space
+        // Driving: the joystick steers, W and S accelerate and brake
         l.add(key("W", KeyEvent.KEYCODE_W, 0.90f, 0.83f, 0.293f, 0.252f, SIT_DRIVING, false));
         l.add(key("S", KeyEvent.KEYCODE_S, 0.76f, 0.83f, 0.251f, 0.233f, SIT_DRIVING, false));
-        l.add(key("A", KeyEvent.KEYCODE_A, 0.09f, 0.80f, 0.233f, 0.233f, SIT_DRIVING, false));
-        l.add(key("D", KeyEvent.KEYCODE_D, 0.23f, 0.80f, 0.233f, 0.233f, SIT_DRIVING, false));
         l.add(key("SPACE", KeyEvent.KEYCODE_SPACE, 0.62f, 0.72f, 0.242f, 0.187f,
                 SIT_DRIVING, false));
         l.add(key("2", KeyEvent.KEYCODE_2, 0.57f, 0.90f, 0.123f, 0.123f, SIT_DRIVING, false));

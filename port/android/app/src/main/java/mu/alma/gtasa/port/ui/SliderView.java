@@ -25,7 +25,7 @@ public final class SliderView extends View {
     private final Paint activePaint = Ui.fillPaint(Ui.ACCENT);
     private final Paint thumbPaint = Ui.fillPaint(Ui.SLIDER_THUMB);
     private final Paint dividerPaint = Ui.fillPaint(Ui.DIVIDER);
-    private final Paint focusPaint = Ui.strokePaint(2f, Ui.ACCENT);
+    private final Paint focusPaint = Ui.strokePaint(2f, Ui.LINK);
     private final Paint focusWashPaint = Ui.fillPaint(Ui.STATE_FOCUS_WASH);
     private final RectF rect = new RectF();
     private final String title;

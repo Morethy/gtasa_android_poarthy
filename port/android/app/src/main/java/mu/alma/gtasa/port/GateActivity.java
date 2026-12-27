@@ -103,6 +103,7 @@ public class GateActivity extends Activity {
     private boolean invertY;
     private int lookSensitivity;
     private boolean joystickEnabled;
+    private ToggleRow joystickRow;
     private boolean gyroAim;
     private boolean gyroInvertX;
     private boolean gyroInvertY;
@@ -364,7 +365,7 @@ public class GateActivity extends Activity {
         fullscreen = prefs.getBoolean(LauncherSettings.KEY_FULLSCREEN, true);
         fpsCounter = prefs.getBoolean(LauncherSettings.KEY_FPS, true);
         showControls = prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true);
-        joystickEnabled = prefs.getBoolean(LauncherSettings.KEY_JOYSTICK, false);
+        joystickEnabled = prefs.getBoolean(LauncherSettings.KEY_JOYSTICK, true);
         audio = prefs.getBoolean(LauncherSettings.KEY_AUDIO, true);
         invertX = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_X, false);
         invertY = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false);
@@ -728,11 +729,12 @@ public class GateActivity extends Activity {
         parent.addView(row, matchWrap());
     }
 
-    private void addToggleRow(LinearLayout parent, String title, String subtitle, boolean checked,
-                              ToggleRow.OnCheckedChangeListener listener) {
+    private ToggleRow addToggleRow(LinearLayout parent, String title, String subtitle,
+                                   boolean checked, ToggleRow.OnCheckedChangeListener listener) {
         ToggleRow row = new ToggleRow(this, title, subtitle, checked);
         row.setOnCheckedChangeListener(listener);
         parent.addView(row, matchWrap());
+        return row;
     }
 
     private View buildLeftContent(int tab) {
@@ -966,7 +968,7 @@ public class GateActivity extends Activity {
         addSectionHeader(content, "TOUCH CONTROLS", 0, 8, Ui.ACCENT_HEADER);
         addToggleRow(content, "On-screen controls", "Draw the keyboard and mouse buttons over the game",
                 showControls, (row, checked) -> showControls = checked);
-        addToggleRow(content, "Joystick", "Show the analog joystick on screen",
+        joystickRow = addToggleRow(content, "Joystick", "Show the analog joystick on screen",
                 joystickEnabled, (row, checked) -> joystickEnabled = checked);
         SliderView sensitivity = new SliderView(this, "Screen touch sensitivity",
                 "Camera drag speed when touching the screen", 30, 250, lookSensitivity, 1, "%");
@@ -1583,6 +1585,10 @@ public class GateActivity extends Activity {
                             dismissEditorDialog();
                             if (layoutEditor != null) {
                                 closePropsPanel();
+                                joystickEnabled = true;
+                                if (joystickRow != null)
+                                    joystickRow.setChecked(true);
+                                layoutEditor.setJoystickEnabled(true);
                                 layoutEditor.restoreDefault();
                                 updateEditorChrome();
                             }

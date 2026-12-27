@@ -35,7 +35,7 @@ public abstract class PressView extends View {
     private float rippleY;
     private float rippleProgress = -1f;
     private boolean hovered;
-    private int focusColor = Ui.ACCENT;
+    private int focusColor = Ui.LINK;
 
     protected PressView(Context context) {
         super(context);
@@ -45,7 +45,7 @@ public abstract class PressView extends View {
         setSoundEffectsEnabled(false);
         overlayPaint.setStyle(Paint.Style.FILL);
         ripplePaint.setStyle(Paint.Style.FILL);
-        ripplePaint.setColor(0xFFFFF0E1);
+        ripplePaint.setColor(Ui.TEXT_PRIMARY);
         focusPaint.setStyle(Paint.Style.STROKE);
         focusPaint.setStrokeWidth(Ui.dp(2f));
     }

@@ -23,7 +23,7 @@ import java.util.List;
 
 /** Custom warm-dark dialog with an edge-to-edge scrim, bounded scroll body and fixed actions. */
 public final class LauncherDialog {
-    public static final int SCRIM = 0xB8050403;
+    public static final int SCRIM = 0xB80C0B14;
 
     private final Context context;
     private final List<Action> actions = new ArrayList<Action>();

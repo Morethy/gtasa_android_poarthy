@@ -11,11 +11,12 @@ import android.view.KeyEvent;
 /** Draws the keyboard and mouse buttons in the flat grey style of the reference layouts. */
 final class TouchRenderer {
 
-    // Palette sampled from the reference images.
-    static final int KEY_FILL = 0xFF5E5E62;
-    static final int KEY_FILL_PRESSED = 0xFF737378;
-    static final int KEY_DARK = 0xFF343438;
-    static final int KEY_DARK_PRESSED = 0xFF48484D;
+    // Palette from the dark gray concepts.
+    static final int KEY_FILL = 0xFF2D262E;
+    static final int KEY_FILL_PRESSED = 0xFF3A3346;
+    static final int KEY_DARK = 0xFF261F2C;
+    static final int KEY_DARK_PRESSED = 0xFF332B3A;
+    static final int KEY_BORDER = 0xFF3D3A50;
     static final int KEY_TEXT = 0xFFFFFFFF;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -51,8 +52,7 @@ final class TouchRenderer {
     void draw(Canvas canvas, TouchLayout.Button b, RectF bounds, boolean pressed, float alphaScale) {
         float opacity = Math.max(0f, Math.min(1f, b.opacity * alphaScale));
         boolean round = b.key == KeyEvent.KEYCODE_ESCAPE || b.key == KeyEvent.KEYCODE_TAB;
-        boolean dark = b.key == KeyEvent.KEYCODE_DPAD_UP || b.key == KeyEvent.KEYCODE_DPAD_DOWN
-                || b.key == KeyEvent.KEYCODE_DPAD_LEFT || b.key == KeyEvent.KEYCODE_DPAD_RIGHT;
+        boolean dark = KeyCatalog.isModifierKey(b.key);
         float min = Math.min(bounds.width(), bounds.height());
         float radius = round ? min * 0.5f : min * 0.18f;
         fill.setStyle(Paint.Style.FILL);
@@ -61,6 +61,14 @@ final class TouchRenderer {
         fill.setColor(Color.argb((int) (255f * opacity), Color.red(color), Color.green(color),
                 Color.blue(color)));
         canvas.drawRoundRect(bounds, radius, radius, fill);
+        float borderWidth = Math.max(1.5f, min * 0.02f);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(borderWidth);
+        stroke.setColor(Color.argb((int) (255f * opacity), Color.red(KEY_BORDER),
+                Color.green(KEY_BORDER), Color.blue(KEY_BORDER)));
+        float inset = borderWidth * 0.5f;
+        canvas.drawRoundRect(new RectF(bounds.left + inset, bounds.top + inset,
+                bounds.right - inset, bounds.bottom - inset), radius, radius, stroke);
 
         int icon = arrowIconFor(b);
         if (icon != KeyCatalog.ICON_NONE) {
@@ -199,14 +207,14 @@ final class TouchRenderer {
         float radius = Math.min(bounds.width(), bounds.height()) * 0.5f;
         int alpha = (int) (255f * Math.max(0f, Math.min(1f, opacity)));
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(Color.argb((int) (alpha * 0.30f), 0x5E, 0x5E, 0x62));
+        fill.setColor(Color.argb((int) (alpha * 0.50f), 0x23, 0x20, 0x33));
         canvas.drawCircle(cx, cy, radius, fill);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Math.max(2f, radius * 0.075f));
-        stroke.setColor(Color.argb(alpha, pressed ? 0x8A : 0x5E, pressed ? 0x8A : 0x5E,
-                pressed ? 0x90 : 0x62));
+        stroke.setColor(Color.argb(alpha, pressed ? 0x6C : 0x3D, pressed ? 0x76 : 0x3A,
+                pressed ? 0xB0 : 0x50));
         canvas.drawCircle(cx, cy, radius - stroke.getStrokeWidth() * 0.5f, stroke);
-        fill.setColor(Color.argb(alpha, 0x8A, 0x8A, 0x90));
+        fill.setColor(Color.argb(alpha, 0xB8, 0xB5, 0xC4));
         canvas.drawCircle(knobX, knobY, radius * 0.26f, fill);
     }
 }

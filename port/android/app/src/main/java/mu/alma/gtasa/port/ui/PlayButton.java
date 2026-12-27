@@ -28,7 +28,7 @@ public final class PlayButton extends PressView {
         super(context);
         Ui.init(context);
         radius = Ui.dp(12f);
-        setFocusRingColor(Ui.TAB_ACTIVE);
+        setFocusRingColor(Ui.LINK);
         setRippleColor(Ui.TEXT_ON_LIGHT);
         setContentDescription("Play");
         spinnerPaint.setStrokeCap(Paint.Cap.ROUND);

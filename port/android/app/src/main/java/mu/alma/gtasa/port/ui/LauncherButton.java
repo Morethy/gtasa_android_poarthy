@@ -40,13 +40,8 @@ public final class LauncherButton extends PressView {
 
     public void setStyle(int style) {
         this.style = style;
-        if (style == STYLE_PRIMARY) {
-            setFocusRingColor(Ui.TAB_ACTIVE);
-            setRippleColor(Ui.TEXT_ON_LIGHT);
-        } else {
-            setFocusRingColor(Ui.ACCENT);
-            setRippleColor(0xFFFFF0E1);
-        }
+        setFocusRingColor(Ui.LINK);
+        setRippleColor(Ui.TEXT_PRIMARY);
         invalidate();
     }
 
@@ -100,7 +95,7 @@ public final class LauncherButton extends PressView {
             border = Ui.DESTRUCTIVE_BORDER;
             fg = Ui.DESTRUCTIVE_TEXT;
         } else if (ghost) {
-            fill = 0x001C1917;
+            fill = 0x00000000;
             border = Ui.BORDER_SUBTLE;
             fg = Ui.TEXT_SECONDARY;
         } else {

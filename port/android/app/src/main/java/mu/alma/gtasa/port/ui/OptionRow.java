@@ -18,7 +18,7 @@ public final class OptionRow extends PressView {
     private String caption;
     private boolean selected;
     private boolean showCheck;
-    private int checkColor = Ui.ACCENT;
+    private int checkColor = Ui.LINK;
     private boolean showDivider = true;
 
     public OptionRow(Context context, String label) {
@@ -44,7 +44,7 @@ public final class OptionRow extends PressView {
     public void setSelected(boolean selected) {
         this.selected = selected;
         showCheck = selected;
-        checkColor = Ui.ACCENT;
+        checkColor = Ui.LINK;
         invalidate();
     }
 
