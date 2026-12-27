@@ -155,7 +155,7 @@ public class GateActivity extends Activity {
     private boolean propsOpen;
     private String panelBoundKey;
     private KeyAddView addView;
-    private EditorDialogView editorDialog;
+    private LauncherDialog editorDialog;
 
     private int insetLeft;
     private int insetTop;
@@ -1555,7 +1555,8 @@ public class GateActivity extends Activity {
         showEditorDialog("Leave without saving?",
                 "Your changes to the layout are not saved.",
                 new String[]{"Keep editing", "Discard", "Save"},
-                new int[]{FlatButton.STYLE_GREY, FlatButton.STYLE_RED, FlatButton.STYLE_GREEN},
+                new int[]{LauncherButton.STYLE_GHOST, LauncherButton.STYLE_DESTRUCTIVE,
+                        LauncherButton.STYLE_PRIMARY},
                 new Runnable[]{
                         this::dismissEditorDialog,
                         () -> {
@@ -1575,7 +1576,7 @@ public class GateActivity extends Activity {
         showEditorDialog("Restore default layout?",
                 "Every button is replaced by the default keyboard and mouse layout. You can Undo this.",
                 new String[]{"Cancel", "Restore"},
-                new int[]{FlatButton.STYLE_GREY, FlatButton.STYLE_GREEN},
+                new int[]{LauncherButton.STYLE_GHOST, LauncherButton.STYLE_PRIMARY},
                 new Runnable[]{
                         this::dismissEditorDialog,
                         () -> {
@@ -1592,18 +1593,31 @@ public class GateActivity extends Activity {
     private void showEditorDialog(String title, String message, String[] labels, int[] styles,
                                   Runnable[] actions) {
         dismissEditorDialog();
-        editorDialog = new EditorDialogView(this, title, message, labels, styles, actions);
-        rootFrame.addView(editorDialog, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (toast != null)
-            toast.bringToFront();
+        final LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setOverlayHost(rootFrame);
+        dialog.setOnDismissListener(() -> {
+            if (editorDialog == dialog)
+                editorDialog = null;
+        });
+        if (labels != null) {
+            for (int i = 0; i < labels.length; i++) {
+                int style = styles != null && i < styles.length ? styles[i]
+                        : LauncherButton.STYLE_SECONDARY;
+                Runnable action = actions != null && i < actions.length ? actions[i] : null;
+                dialog.addAction(labels[i], style, action);
+            }
+        }
+        editorDialog = dialog;
+        dialog.show();
     }
 
     private void dismissEditorDialog() {
         if (editorDialog != null) {
-            EditorDialogView dialog = editorDialog;
+            LauncherDialog dialog = editorDialog;
             editorDialog = null;
-            dialog.close();
+            dialog.dismiss();
         }
     }
 

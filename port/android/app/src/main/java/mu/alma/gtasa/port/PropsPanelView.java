@@ -2,12 +2,9 @@ package mu.alma.gtasa.port;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -15,6 +12,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+
+import mu.alma.gtasa.port.ui.Ui;
 
 /**
  * The Button properties panel: name, key label, size, opacity, hold or toggle
@@ -80,11 +79,12 @@ final class PropsPanelView extends FrameLayout {
 
     PropsPanelView(Context context) {
         super(context);
+        Ui.init(context);
         density = context.getResources().getDisplayMetrics().density;
         setWillNotDraw(false);
         setClickable(true);
-        text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        small.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));
+        text.setTypeface(Ui.SANS_SEMIBOLD);
+        small.setTypeface(Ui.SANS_REGULAR);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < checkRects.length; i++)
@@ -95,14 +95,13 @@ final class PropsPanelView extends FrameLayout {
         nameField.setInputType(InputType.TYPE_CLASS_TEXT);
         nameField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         nameField.setHint("Name");
-        nameField.setHintTextColor(0xFF8A8A90);
-        nameField.setTextColor(Color.WHITE);
+        nameField.setHintTextColor(Ui.TEXT_MUTED);
+        nameField.setTextColor(Ui.TEXT_PRIMARY);
+        nameField.setTypeface(Ui.SANS_REGULAR);
         nameField.setTextSize(12.5f);
-        nameField.setPadding(Math.round(dp(7f)), 0, Math.round(dp(7f)), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(TouchRenderer.FIELD_BG);
-        bg.setCornerRadius(dp(6f));
-        nameField.setBackground(bg);
+        nameField.setHighlightColor(Ui.withAlpha(Ui.ACCENT, 0.35f));
+        nameField.setPadding(Math.round(dp(8f)), 0, Math.round(dp(8f)), 0);
+        nameField.setBackground(Ui.rounded(Ui.INPUT_SURFACE, Ui.BORDER_SUBTLE, 8f, 1f));
         nameField.setSelectAllOnFocus(false);
         addView(nameField);
         nameField.addTextChangedListener(new TextWatcher() {
@@ -267,15 +266,18 @@ final class PropsPanelView extends FrameLayout {
         float w = getWidth();
         float h = getHeight();
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(TouchRenderer.PANEL_BG);
-        canvas.drawRoundRect(0f, 0f, w, h, dp(14f), dp(14f), fill);
+        fill.setColor(Ui.DIALOG_SURFACE);
+        canvas.drawRoundRect(0f, 0f, w, h, dp(12f), dp(12f), fill);
+        stroke.setColor(Ui.BORDER_SUBTLE);
+        stroke.setStrokeWidth(dp(1f));
+        canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, dp(12f), dp(12f), stroke);
         float pad = dp(14f);
         float left = pad;
         float right = w - pad;
         float labelRight = left + (right - left) * 0.22f;
 
         text.setTextSize(dp(15f));
-        text.setColor(Color.WHITE);
+        text.setColor(Ui.TEXT_PRIMARY);
         text.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(joystick ? "Joystick" : "Button properties", left, h * 0.065f, text);
 
@@ -291,19 +293,21 @@ final class PropsPanelView extends FrameLayout {
 
         // Name row label and key name
         small.setTextSize(dp(12f));
-        small.setColor(TouchRenderer.TEXT_MUTED);
+        small.setColor(Ui.TEXT_MUTED);
         small.setTextAlign(Paint.Align.LEFT);
         float nameCenter = (fieldRect.top + fieldRect.bottom) * 0.5f;
         drawBaselineLeft(canvas, "Name", left, nameCenter, small);
-        small.setColor(TouchRenderer.GREEN);
-        small.setTextAlign(Paint.Align.RIGHT);
-        drawBaselineRight(canvas, "Key: " + KeyCatalog.keyName(button), right, nameCenter, small);
+        text.setTextSize(dp(12f));
+        text.setColor(Ui.ACCENT_HEADER);
+        text.setTextAlign(Paint.Align.RIGHT);
+        drawBaselineRight(canvas, "Key: " + KeyCatalog.keyName(button), right, nameCenter, text);
+        text.setTextAlign(Paint.Align.LEFT);
 
         drawSliderRow(canvas, "Size", sizeRow, labelRight, right, buttonSizeValue(), 0.04f, 0.60f);
         drawSliderRow(canvas, "Opacity", opacityRow, labelRight, right, button.opacity, 0.10f, 1f);
 
         // Mode
-        small.setColor(TouchRenderer.TEXT_MUTED);
+        small.setColor(Ui.TEXT_MUTED);
         small.setTextAlign(Paint.Align.LEFT);
         drawBaselineLeft(canvas, "Mode", left, (holdRect.top + holdRect.bottom) * 0.5f, small);
         drawSegment(canvas, holdRect, "Hold", !button.toggle);
@@ -311,7 +315,7 @@ final class PropsPanelView extends FrameLayout {
 
         // Show in
         text.setTextSize(dp(12f));
-        text.setColor(Color.WHITE);
+        text.setColor(Ui.TEXT_PRIMARY);
         text.setTextAlign(Paint.Align.LEFT);
         canvas.drawText("Show in", left, h * 0.525f, text);
         for (int i = 0; i < checkRects.length; i++) {
@@ -321,10 +325,10 @@ final class PropsPanelView extends FrameLayout {
             float bx = r.left + dp(2f);
             boolean on = (button.situations & checkBits[i]) != 0;
             if (on) {
-                fill.setColor(TouchRenderer.GREEN);
+                fill.setColor(Ui.ACCENT);
                 canvas.drawRoundRect(bx, cy - box * 0.5f, bx + box, cy + box * 0.5f,
                         dp(3f), dp(3f), fill);
-                stroke.setColor(TouchRenderer.GREEN_TEXT);
+                stroke.setColor(Ui.TEXT_ON_LIGHT);
                 stroke.setStrokeWidth(dp(1.8f));
                 path.reset();
                 path.moveTo(bx + box * 0.22f, cy + box * 0.02f);
@@ -332,22 +336,24 @@ final class PropsPanelView extends FrameLayout {
                 path.lineTo(bx + box * 0.78f, cy - box * 0.22f);
                 canvas.drawPath(path, stroke);
             } else {
-                fill.setColor(TouchRenderer.FIELD_BG);
+                fill.setColor(Ui.INPUT_SURFACE);
                 canvas.drawRoundRect(bx, cy - box * 0.5f, bx + box, cy + box * 0.5f,
                         dp(3f), dp(3f), fill);
-                stroke.setColor(0xFF55555B);
+                stroke.setColor(Ui.BORDER_CONTROL);
                 stroke.setStrokeWidth(dp(1.2f));
                 canvas.drawRoundRect(bx, cy - box * 0.5f, bx + box, cy + box * 0.5f,
                         dp(3f), dp(3f), stroke);
             }
             small.setTextSize(dp(11.5f));
-            small.setColor(Color.WHITE);
+            small.setColor(Ui.TEXT_PRIMARY);
             small.setTextAlign(Paint.Align.LEFT);
             drawBaselineLeft(canvas, checkNames[i], bx + box + dp(6f), cy, small);
         }
 
-        drawActionButton(canvas, duplicateRect, "Duplicate", TouchRenderer.BUTTON_BG, Color.WHITE);
-        drawActionButton(canvas, deleteRect, "Delete", TouchRenderer.DELETE_BG, Color.WHITE);
+        drawActionButton(canvas, duplicateRect, "Duplicate", Ui.CONTROL_SURFACE, Ui.BORDER_CONTROL,
+                Ui.TEXT_PRIMARY);
+        drawActionButton(canvas, deleteRect, "Delete", Ui.DESTRUCTIVE_SURFACE, Ui.DESTRUCTIVE_BORDER,
+                Ui.DESTRUCTIVE_TEXT);
     }
 
     private float buttonSizeValue() {
@@ -390,7 +396,7 @@ final class PropsPanelView extends FrameLayout {
     private void drawSliderRow(Canvas canvas, String label, RectF row, float labelRight,
                                float right, float value, float min, float max) {
         small.setTextSize(dp(12f));
-        small.setColor(TouchRenderer.TEXT_MUTED);
+        small.setColor(Ui.TEXT_MUTED);
         small.setTextAlign(Paint.Align.LEFT);
         drawBaselineLeft(canvas, label, row.left, (row.top + row.bottom) * 0.5f, small);
         float trackLeft = labelRight;
@@ -398,33 +404,46 @@ final class PropsPanelView extends FrameLayout {
         float cy = (row.top + row.bottom) * 0.5f;
         float t = Math.max(0f, Math.min(1f, (value - min) / (max - min)));
         float thumbX = trackLeft + (trackRight - trackLeft) * t;
-        stroke.setColor(0xFF34343A);
-        stroke.setStrokeWidth(Math.max(dp(2.5f), dp(3f)));
+        stroke.setColor(Ui.SLIDER_TRACK);
+        stroke.setStrokeWidth(dp(4f));
         canvas.drawLine(trackLeft, cy, trackRight, cy, stroke);
-        stroke.setColor(TouchRenderer.GREEN);
+        stroke.setColor(Ui.ACCENT);
         canvas.drawLine(trackLeft, cy, thumbX, cy, stroke);
-        fill.setColor(Color.WHITE);
-        canvas.drawCircle(thumbX, cy, Math.max(dp(6f), dp(6.5f)), fill);
+        fill.setColor(Ui.SLIDER_THUMB);
+        canvas.drawCircle(thumbX, cy, dp(8f), fill);
     }
 
     private void drawSegment(Canvas canvas, RectF rect, String label, boolean selected) {
-        fill.setColor(selected ? TouchRenderer.GREEN : TouchRenderer.FIELD_BG);
+        fill.setColor(selected ? Ui.TAB_ACTIVE : Ui.INPUT_SURFACE);
         canvas.drawRoundRect(rect, dp(8f), dp(8f), fill);
+        if (!selected) {
+            stroke.setColor(Ui.BORDER_CONTROL);
+            stroke.setStrokeWidth(dp(1f));
+            float inset = dp(0.5f);
+            canvas.drawRoundRect(rect.left + inset, rect.top + inset, rect.right - inset,
+                    rect.bottom - inset, dp(8f), dp(8f), stroke);
+        }
         small.setTextSize(dp(12f));
-        small.setColor(selected ? TouchRenderer.GREEN_TEXT : Color.WHITE);
+        small.setColor(selected ? Ui.TEXT_ON_LIGHT : Ui.TEXT_PRIMARY);
         small.setTextAlign(Paint.Align.CENTER);
         drawBaselineLeft(canvas, label, rect.centerX(), (rect.top + rect.bottom) * 0.5f, small);
         small.setTextAlign(Paint.Align.LEFT);
     }
 
-    private void drawActionButton(Canvas canvas, RectF rect, String label, int bg, int fg) {
+    private void drawActionButton(Canvas canvas, RectF rect, String label, int bg, int borderColor,
+                                  int fg) {
         fill.setColor(bg);
         canvas.drawRoundRect(rect, dp(8f), dp(8f), fill);
-        small.setTextSize(dp(12f));
-        small.setColor(fg);
-        small.setTextAlign(Paint.Align.CENTER);
-        drawBaselineLeft(canvas, label, rect.centerX(), (rect.top + rect.bottom) * 0.5f, small);
-        small.setTextAlign(Paint.Align.LEFT);
+        stroke.setColor(borderColor);
+        stroke.setStrokeWidth(dp(1f));
+        float inset = dp(0.5f);
+        canvas.drawRoundRect(rect.left + inset, rect.top + inset, rect.right - inset,
+                rect.bottom - inset, dp(8f), dp(8f), stroke);
+        text.setTextSize(dp(12.5f));
+        text.setColor(fg);
+        text.setTextAlign(Paint.Align.CENTER);
+        drawBaselineLeft(canvas, label, rect.centerX(), (rect.top + rect.bottom) * 0.5f, text);
+        text.setTextAlign(Paint.Align.LEFT);
     }
 
     // ---- touch ---------------------------------------------------------

@@ -22,7 +22,7 @@ public final class LauncherToast extends TextView {
     public LauncherToast(Context context) {
         super(context);
         Ui.init(context);
-        setBackground(Ui.rounded(0xFF1C1917, Ui.BORDER_SUBTLE, 8f, 1f));
+        setBackground(Ui.rounded(Ui.CONTROL_SURFACE, Ui.BORDER_SUBTLE, 8f, 1f));
         setTextColor(Ui.TEXT_PRIMARY);
         setTypeface(Ui.SANS_MEDIUM);
         setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13f));

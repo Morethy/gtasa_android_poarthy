@@ -17,17 +17,6 @@ final class TouchRenderer {
     static final int KEY_DARK = 0xFF343438;
     static final int KEY_DARK_PRESSED = 0xFF48484D;
     static final int KEY_TEXT = 0xFFFFFFFF;
-    static final int GREEN = 0xFF7ABD70;
-    static final int PAGE_BG = 0xFF1B1B1E;
-    static final int PANEL_BG = 0xFF1E1E21;
-    static final int FIELD_BG = 0xFF2C2C30;
-    static final int CHIP_BG = 0xFF2C2C30;
-    static final int BUTTON_BG = 0xFF5E5E62;
-    static final int BUTTON_ACTIVE = 0xFF8A8A90;
-    static final int BUTTON_DISABLED = 0xFF3A3A3E;
-    static final int TEXT_MUTED = 0xFFA8A8AE;
-    static final int DELETE_BG = 0xFF953D3D;
-    static final int GREEN_TEXT = 0xFF1B1B1E;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);

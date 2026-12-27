@@ -104,7 +104,7 @@ public final class SegmentedSelector extends LinearLayout {
             float w = getWidth();
             float h = getHeight();
             if (selected) {
-                fillPaint.setColor(isPressed() ? 0xFFEFE9E2 : Ui.TAB_ACTIVE);
+                fillPaint.setColor(isPressed() ? Ui.CONTROL_SURFACE_ACTIVE_PRESSED : Ui.TAB_ACTIVE);
                 canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
                 textPaint.setColor(Ui.TEXT_ON_LIGHT);
             } else {

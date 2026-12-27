@@ -6,13 +6,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import mu.alma.gtasa.port.ui.Ui;
 
 /**
  * The Add screen: a PC keyboard and mouse drawn inside the app, on two tabs.
@@ -59,11 +60,12 @@ final class KeyAddView extends View {
 
     KeyAddView(Context context) {
         super(context);
+        Ui.init(context);
         density = context.getResources().getDisplayMetrics().density;
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        text.setTypeface(Ui.SANS_SEMIBOLD);
         smallText.setTextAlign(Paint.Align.CENTER);
-        smallText.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));
+        smallText.setTypeface(Ui.SANS_REGULAR);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -284,13 +286,13 @@ final class KeyAddView extends View {
         super.onDraw(canvas);
         if (layoutDirty)
             relayout();
-        canvas.drawColor(TouchRenderer.PAGE_BG);
+        canvas.drawColor(Ui.BG_BASE);
         float left = insetLeft + dp(16f);
         float top = insetTop + dp(10f);
         float headerH = dp(48f);
         float baseline = top + headerH * 0.5f - (text.getFontMetrics().ascent
                 + text.getFontMetrics().descent) * 0.5f;
-        text.setColor(Color.WHITE);
+        text.setColor(Ui.TEXT_PRIMARY);
         text.setTextSize(dp(19f));
         text.setTextAlign(Paint.Align.LEFT);
         canvas.drawText("Add button", left, baseline, text);
@@ -302,9 +304,13 @@ final class KeyAddView extends View {
 
         // close button
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(pressedClose ? 0xFF737378 : TouchRenderer.KEY_FILL);
+        fill.setColor(pressedClose ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE);
         canvas.drawRoundRect(closeRect, dp(8f), dp(8f), fill);
-        text.setColor(Color.WHITE);
+        stroke.setColor(Ui.BORDER_CONTROL);
+        stroke.setStrokeWidth(dp(1f));
+        canvas.drawRoundRect(closeRect.left + dp(0.5f), closeRect.top + dp(0.5f),
+                closeRect.right - dp(0.5f), closeRect.bottom - dp(0.5f), dp(8f), dp(8f), stroke);
+        text.setColor(Ui.TEXT_PRIMARY);
         text.setTextSize(dp(20f));
         float cx = closeRect.centerX();
         float cy = closeRect.centerY();
@@ -313,16 +319,26 @@ final class KeyAddView extends View {
 
         if (tab == 0) {
             fill.setStyle(Paint.Style.FILL);
-            fill.setColor(TouchRenderer.PANEL_BG);
+            fill.setColor(Ui.DIALOG_SURFACE);
             canvas.drawRoundRect(mousePanel, dp(12f), dp(12f), fill);
-            text.setColor(Color.WHITE);
+            stroke.setColor(Ui.BORDER_SUBTLE);
+            stroke.setStrokeWidth(dp(1f));
+            canvas.drawRoundRect(mousePanel.left + dp(0.5f), mousePanel.top + dp(0.5f),
+                    mousePanel.right - dp(0.5f), mousePanel.bottom - dp(0.5f),
+                    dp(12f), dp(12f), stroke);
+            text.setColor(Ui.TEXT_PRIMARY);
             text.setTextSize(dp(14f));
             canvas.drawText("Mouse", mousePanel.centerX(),
                     mousePanel.top + dp(18f), text);
         } else {
             fill.setStyle(Paint.Style.FILL);
-            fill.setColor(TouchRenderer.PANEL_BG);
+            fill.setColor(Ui.DIALOG_SURFACE);
             canvas.drawRoundRect(numpadArea, dp(12f), dp(12f), fill);
+            stroke.setColor(Ui.BORDER_SUBTLE);
+            stroke.setStrokeWidth(dp(1f));
+            canvas.drawRoundRect(numpadArea.left + dp(0.5f), numpadArea.top + dp(0.5f),
+                    numpadArea.right - dp(0.5f), numpadArea.bottom - dp(0.5f),
+                    dp(12f), dp(12f), stroke);
         }
 
         for (Entry e : entries) {
@@ -335,11 +351,20 @@ final class KeyAddView extends View {
     private void drawTab(Canvas canvas, RectF rect, String label, boolean selected) {
         boolean pressedNow = selected ? false : (pressedTab == (selected ? 0 : 1));
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(selected ? TouchRenderer.GREEN
-                : (pressedNow ? 0xFF3A3A3F : TouchRenderer.CHIP_BG));
+        if (selected) {
+            fill.setColor(Ui.TAB_ACTIVE);
+        } else {
+            fill.setColor(pressedNow ? Ui.TAB_PRESSED : Ui.TAB_INACTIVE);
+        }
         canvas.drawRoundRect(rect, dp(9f), dp(9f), fill);
+        if (!selected) {
+            stroke.setColor(Ui.BORDER_CONTROL);
+            stroke.setStrokeWidth(dp(1f));
+            canvas.drawRoundRect(rect.left + dp(0.5f), rect.top + dp(0.5f),
+                    rect.right - dp(0.5f), rect.bottom - dp(0.5f), dp(9f), dp(9f), stroke);
+        }
         text.setTextSize(dp(14f));
-        text.setColor(selected ? TouchRenderer.GREEN_TEXT : Color.WHITE);
+        text.setColor(selected ? Ui.TEXT_ON_LIGHT : Ui.TEXT_TAB_INACTIVE);
         Paint.FontMetrics fm = text.getFontMetrics();
         canvas.drawText(label, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) * 0.5f,
                 text);
@@ -350,18 +375,22 @@ final class KeyAddView extends View {
         float radius = Math.min(min * 0.20f, dp(12f));
         fill.setStyle(Paint.Style.FILL);
         if (cap.dark)
-            fill.setColor(pressed ? TouchRenderer.KEY_DARK_PRESSED : TouchRenderer.KEY_DARK);
+            fill.setColor(pressed ? Ui.DIALOG_SURFACE : Ui.BG_BASE);
         else
-            fill.setColor(pressed ? TouchRenderer.KEY_FILL_PRESSED : TouchRenderer.KEY_FILL);
+            fill.setColor(pressed ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE);
         canvas.drawRoundRect(rect, radius, radius, fill);
+        stroke.setColor(Ui.BORDER_SUBTLE);
+        stroke.setStrokeWidth(dp(1f));
+        canvas.drawRoundRect(rect.left + dp(0.5f), rect.top + dp(0.5f),
+                rect.right - dp(0.5f), rect.bottom - dp(0.5f), radius, radius, stroke);
 
         if (cap.icon != KeyCatalog.ICON_NONE) {
-            drawIcon(canvas, rect, cap.icon, Color.WHITE);
+            drawIcon(canvas, rect, cap.icon, Ui.TEXT_PRIMARY);
             return;
         }
-        text.setColor(Color.WHITE);
+        text.setColor(Ui.TEXT_PRIMARY);
         if (cap.shift != null && cap.shift.length() > 0) {
-            smallText.setColor(0xFFD8D8DC);
+            smallText.setColor(Ui.TEXT_MUTED);
             smallText.setTextSize(Math.min(dp(10f), min * 0.20f));
             Paint.FontMetrics sm = smallText.getFontMetrics();
             canvas.drawText(cap.shift, rect.centerX(), rect.top + rect.height() * 0.28f

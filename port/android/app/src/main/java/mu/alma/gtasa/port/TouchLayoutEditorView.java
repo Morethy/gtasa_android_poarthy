@@ -10,6 +10,8 @@ import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
 
+import mu.alma.gtasa.port.ui.Ui;
+
 /**
  * The layout editor canvas: black game area, the buttons of the chosen preview
  * situation, and direct finger move and resize with no grid and no snapping.
@@ -59,12 +61,12 @@ final class TouchLayoutEditorView extends View {
         setFocusable(true);
         selectPaint.setStyle(Paint.Style.STROKE);
         selectPaint.setStrokeWidth(dp(3f));
-        selectPaint.setColor(TouchRenderer.GREEN);
+        selectPaint.setColor(Ui.ACCENT);
         handlePaint.setStyle(Paint.Style.FILL);
-        handlePaint.setColor(TouchRenderer.GREEN);
+        handlePaint.setColor(Ui.ACCENT);
         handleStroke.setStyle(Paint.Style.STROKE);
         handleStroke.setStrokeWidth(dp(1.5f));
-        handleStroke.setColor(TouchRenderer.GREEN_TEXT);
+        handleStroke.setColor(Ui.TEXT_ON_LIGHT);
     }
 
     private float dp(float v) {

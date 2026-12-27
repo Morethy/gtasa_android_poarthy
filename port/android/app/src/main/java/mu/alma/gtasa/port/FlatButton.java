@@ -2,11 +2,11 @@ package mu.alma.gtasa.port;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+
+import mu.alma.gtasa.port.ui.Ui;
 
 /** A flat rounded button in the editor and Add screen palette. */
 final class FlatButton extends View {
@@ -18,6 +18,7 @@ final class FlatButton extends View {
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private String label = "";
@@ -28,12 +29,15 @@ final class FlatButton extends View {
 
     FlatButton(Context context) {
         super(context);
+        Ui.init(context);
         density = context.getResources().getDisplayMetrics().density;
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        textPaint.setTypeface(Ui.SANS_SEMIBOLD);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(dp(1f));
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(dp(2f));
-        ring.setColor(TouchRenderer.GREEN);
+        ring.setColor(Ui.ACCENT);
         setClickable(true);
         setFocusable(true);
     }
@@ -80,27 +84,46 @@ final class FlatButton extends View {
         float h = getHeight();
         float radius = pill ? h * 0.5f : dp(9f);
         int bg;
-        int fg = Color.WHITE;
+        int borderColor = 0;
+        int fg;
         if (!isEnabled()) {
-            bg = TouchRenderer.BUTTON_DISABLED;
-            fg = 0xFF77777D;
+            bg = Ui.DISABLED_SURFACE;
+            borderColor = Ui.DISABLED_BORDER;
+            fg = Ui.DISABLED_TEXT;
         } else if (style == STYLE_GREEN) {
-            bg = pressed ? 0xFF6CAB63 : TouchRenderer.GREEN;
-            fg = TouchRenderer.GREEN_TEXT;
+            bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
+            fg = Ui.TEXT_ON_LIGHT;
         } else if (style == STYLE_RED) {
-            bg = pressed ? 0xFF7F3232 : TouchRenderer.DELETE_BG;
+            bg = pressed ? 0x33E8645A : Ui.DESTRUCTIVE_SURFACE;
+            borderColor = Ui.DESTRUCTIVE_BORDER;
+            fg = Ui.DESTRUCTIVE_TEXT;
         } else if (style == STYLE_DARK) {
-            bg = active ? TouchRenderer.GREEN
-                    : (pressed ? 0xFF3A3A3F : TouchRenderer.CHIP_BG);
-            if (active)
-                fg = TouchRenderer.GREEN_TEXT;
+            if (active) {
+                bg = pressed ? Ui.CONTROL_SURFACE_ACTIVE_PRESSED : Ui.TAB_ACTIVE;
+                fg = Ui.TEXT_ON_LIGHT;
+            } else {
+                bg = pressed ? Ui.TAB_PRESSED : Ui.TAB_INACTIVE;
+                borderColor = Ui.BORDER_CONTROL;
+                fg = Ui.TEXT_TAB_INACTIVE;
+            }
         } else {
-            bg = active ? TouchRenderer.BUTTON_ACTIVE
-                    : (pressed ? 0xFF6B6B70 : TouchRenderer.BUTTON_BG);
+            if (active) {
+                bg = Ui.TAB_ACTIVE;
+                fg = Ui.TEXT_ON_LIGHT;
+            } else {
+                bg = pressed ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE;
+                borderColor = Ui.BORDER_CONTROL;
+                fg = Ui.TEXT_PRIMARY;
+            }
         }
         fill.setStyle(Paint.Style.FILL);
         fill.setColor(bg);
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill);
+        if (borderColor != 0) {
+            border.setColor(borderColor);
+            float inset = border.getStrokeWidth() * 0.5f;
+            canvas.drawRoundRect(inset, inset, w - inset, h - inset, radius, radius, border);
+        }
 
         float pad = dp(6f);
         float size = Math.min(dp(15f), h * 0.40f);

@@ -104,7 +104,7 @@ public final class LauncherButton extends PressView {
             border = Ui.BORDER_SUBTLE;
             fg = Ui.TEXT_SECONDARY;
         } else {
-            fill = isPressed() ? 0xFF27221E : 0xFF1C1917;
+            fill = isPressed() ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE;
             border = Ui.BORDER_CONTROL;
             fg = Ui.TEXT_PRIMARY;
         }

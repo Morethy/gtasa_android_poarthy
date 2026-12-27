@@ -19,6 +19,9 @@ import android.view.WindowManager;
 /** Shared tokens, typefaces and small drawing helpers for the launcher UI. */
 public final class Ui {
     public static final int BG_BASE = 0xFF080605;
+    public static final int CONTROL_SURFACE = 0xFF1C1917;
+    public static final int CONTROL_SURFACE_PRESSED = 0xFF27221E;
+    public static final int CONTROL_SURFACE_ACTIVE_PRESSED = 0xFFEFE9E2;
     public static final int TAB_INACTIVE = 0xE01C1917;
     public static final int TAB_ACTIVE = 0xFFFAF6F0;
     public static final int TAB_PRESSED = 0xEB302A26;
