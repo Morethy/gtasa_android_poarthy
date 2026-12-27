@@ -7,73 +7,68 @@ import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
-import mu.alma.gtasa.port.ui.Ui;
-
 import java.util.ArrayList;
 import java.util.List;
 
-/** Full-screen drag and resize editor for the touch layout. */
+/**
+ * The layout editor canvas: black game area, the buttons of the chosen preview
+ * situation, and direct finger move and resize with no grid and no snapping.
+ */
 final class TouchLayoutEditorView extends View {
 
     interface Listener {
         void onEditorChanged();
     }
 
-    static final String[] ALL_IDS = {
-            "dpad_up", "dpad_down", "dpad_left", "dpad_right",
-            "joystick", "l1", "l2", "r1", "r2", "l3", "r3",
-            "select", "start", "triangle", "circle", "cross", "square",
-    };
-
     private static final int MODE_NONE = 0, MODE_MOVE = 1, MODE_RESIZE = 2;
 
-    private final TouchRenderer renderer = new TouchRenderer();
-    private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint selectPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint labelBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint labelBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint selectFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF itemRect = new RectF();
-    private final RectF selectedRect = new RectF();
-    private final RectF labelRect = new RectF();
+    private final Paint handleStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF scratch = new RectF();
+    private final TouchRenderer renderer = new TouchRenderer();
 
     private final List<TouchLayout> undo = new ArrayList<TouchLayout>();
     private final List<TouchLayout> redo = new ArrayList<TouchLayout>();
 
     private TouchLayout layout;
+    private String savedJson;
     private Listener listener;
+    private boolean joystickEnabled;
+    private int previewSituation = TouchLayout.SIT_ON_FOOT;
+
     private String selectedId;
-    private float gridStep;
+    private boolean joystickSelected;
 
     private int mode = MODE_NONE;
     private int pointerId = -1;
-    private int handle = -1;
     private float downX, downY;
     private float startX, startY, startW, startH;
-    private TouchLayout.Item gestureItem;
+    private TouchLayout movingButton;
     private TouchLayout gestureBefore;
+    private TouchLayout editBefore;
+    private final float density;
 
-    TouchLayoutEditorView(Context context, TouchLayout layout) {
+    TouchLayoutEditorView(Context context, TouchLayout layout, boolean joystickEnabled) {
         super(context);
         this.layout = layout;
-        Ui.init(context);
+        this.joystickEnabled = joystickEnabled;
+        this.density = context.getResources().getDisplayMetrics().density;
+        savedJson = layout.toJson();
         setClickable(true);
         setFocusable(true);
         selectPaint.setStyle(Paint.Style.STROKE);
-        selectPaint.setStrokeWidth(Ui.dp(2f));
-        selectPaint.setColor(Ui.ACCENT);
-        selectFill.setStyle(Paint.Style.FILL);
-        selectFill.setColor(0x1AF29152);
-        labelPaint.setTextSize(Ui.sp(11f));
-        labelPaint.setColor(Ui.TEXT_PRIMARY);
-        labelPaint.setTypeface(Ui.MONO_MEDIUM);
-        labelBackground.setColor(0xF2161210);
-        labelBackground.setStyle(Paint.Style.FILL);
-        labelBorder.setStyle(Paint.Style.STROKE);
-        labelBorder.setStrokeWidth(Ui.dp(1f));
-        labelBorder.setColor(Ui.BORDER_SUBTLE);
+        selectPaint.setStrokeWidth(dp(3f));
+        selectPaint.setColor(TouchRenderer.GREEN);
+        handlePaint.setStyle(Paint.Style.FILL);
+        handlePaint.setColor(TouchRenderer.GREEN);
+        handleStroke.setStyle(Paint.Style.STROKE);
+        handleStroke.setStrokeWidth(dp(1.5f));
+        handleStroke.setColor(TouchRenderer.GREEN_TEXT);
+    }
+
+    private float dp(float v) {
+        return v * density;
     }
 
     void setListener(Listener listener) {
@@ -92,12 +87,57 @@ final class TouchLayoutEditorView extends View {
         return !redo.isEmpty();
     }
 
-    boolean hasSelection() {
-        return selectedId != null && layout.find(selectedId) != null;
+    boolean isDirty() {
+        return !layout.toJson().equals(savedJson);
     }
 
-    TouchLayout.Item selectedItem() {
+    void markSaved() {
+        savedJson = layout.toJson();
+    }
+
+    int previewSituation() {
+        return previewSituation;
+    }
+
+    void setPreviewSituation(int situation) {
+        previewSituation = situation;
+        if (selectedId != null) {
+            TouchLayout.Button b = layout.find(selectedId);
+            if (b == null || (b.situations & situation) == 0) {
+                selectedId = null;
+                joystickSelected = false;
+            }
+        }
+        mode = MODE_NONE;
+        pointerId = -1;
+        changed();
+    }
+
+    boolean hasSelection() {
+        return (selectedId != null && layout.find(selectedId) != null) || joystickSelected;
+    }
+
+    boolean isJoystickSelected() {
+        return joystickSelected;
+    }
+
+    TouchLayout.Button selectedButton() {
         return selectedId == null ? null : layout.find(selectedId);
+    }
+
+    void clearSelection() {
+        selectedId = null;
+        joystickSelected = false;
+        changed();
+    }
+
+    // ---- undo / redo ---------------------------------------------------
+
+    private void pushUndo(TouchLayout before) {
+        undo.add(before);
+        while (undo.size() > 60)
+            undo.remove(0);
+        redo.clear();
     }
 
     void undo() {
@@ -105,8 +145,9 @@ final class TouchLayoutEditorView extends View {
             return;
         redo.add(layout.copy());
         layout = undo.remove(undo.size() - 1);
-        selectedId = null;
+        keepSelectionValid();
         mode = MODE_NONE;
+        pointerId = -1;
         changed();
     }
 
@@ -115,60 +156,211 @@ final class TouchLayoutEditorView extends View {
             return;
         undo.add(layout.copy());
         layout = redo.remove(redo.size() - 1);
-        selectedId = null;
+        keepSelectionValid();
         mode = MODE_NONE;
+        pointerId = -1;
         changed();
     }
 
-    boolean addItem(String id) {
-        if (layout.find(id) != null)
-            return false;
-        TouchLayout.Item item = TouchLayout.defaultItem(id);
-        if (item == null)
-            return false;
-        undo.add(layout.copy());
-        trimUndo();
-        redo.clear();
-        layout.items().add(item);
-        selectedId = id;
+    private void keepSelectionValid() {
+        if (selectedId != null && layout.find(selectedId) == null)
+            selectedId = null;
+    }
+
+    // ---- edits ---------------------------------------------------------
+
+    void beginEdit() {
+        if (editBefore == null)
+            editBefore = layout.copy();
+    }
+
+    void endEdit() {
+        if (editBefore == null)
+            return;
+        if (!editBefore.toJson().equals(layout.toJson()))
+            pushUndo(editBefore);
+        editBefore = null;
         changed();
+    }
+
+    void setLabelLive(String label) {
+        TouchLayout.Button b = selectedButton();
+        if (b == null)
+            return;
+        b.label = label == null ? "" : label;
+        invalidate();
+    }
+
+    void setSizeLive(float sizeFraction) {
+        float size = Math.max(0.04f, Math.min(0.6f, sizeFraction));
+        if (joystickSelected) {
+            layout.joystick().size = size;
+            keepJoystickInside();
+        } else {
+            TouchLayout.Button b = selectedButton();
+            if (b == null)
+                return;
+            float current = Math.max(b.w, b.h);
+            float scale = size / Math.max(0.001f, current);
+            b.w = Math.max(0.02f, Math.min(0.9f, b.w * scale));
+            b.h = Math.max(0.02f, Math.min(0.9f, b.h * scale));
+            keepInside(b);
+        }
+        invalidate();
+    }
+
+    void setOpacityLive(float opacity) {
+        float value = Math.max(0.1f, Math.min(1f, opacity));
+        if (joystickSelected) {
+            layout.joystick().opacity = value;
+        } else {
+            TouchLayout.Button b = selectedButton();
+            if (b == null)
+                return;
+            b.opacity = value;
+        }
+        invalidate();
+    }
+
+    void setToggleLive(boolean toggle) {
+        TouchLayout.Button b = selectedButton();
+        if (b == null)
+            return;
+        b.toggle = toggle;
+        invalidate();
+    }
+
+    void setSituationLive(int bit, boolean on) {
+        TouchLayout.Button b = selectedButton();
+        if (b == null)
+            return;
+        if (on)
+            b.situations |= bit;
+        else
+            b.situations &= ~bit;
+        if ((b.situations & previewSituation) == 0) {
+            selectedId = null;
+            mode = MODE_NONE;
+        }
+        invalidate();
+    }
+
+    void duplicateSelected() {
+        TouchLayout.Button b = selectedButton();
+        if (b == null)
+            return;
+        TouchLayout before = layout.copy();
+        TouchLayout.Button copy = b.copy();
+        copy.id = java.util.UUID.randomUUID().toString();
+        copy.x = Math.min(0.92f, b.x + 0.04f);
+        copy.y = Math.min(0.92f, b.y + 0.04f);
+        layout.buttons().add(copy);
+        selectedId = copy.id;
+        joystickSelected = false;
+        keepInside(copy);
+        pushUndo(before);
+        changed();
+    }
+
+    void deleteSelected() {
+        TouchLayout.Button b = selectedButton();
+        if (b == null)
+            return;
+        TouchLayout before = layout.copy();
+        layout.buttons().remove(b);
+        selectedId = null;
+        joystickSelected = false;
+        mode = MODE_NONE;
+        pushUndo(before);
+        changed();
+    }
+
+    void addButton(TouchLayout.Button b) {
+        TouchLayout before = layout.copy();
+        placeInFreeSpot(b);
+        layout.buttons().add(b);
+        selectedId = b.id;
+        joystickSelected = false;
+        pushUndo(before);
+        changed();
+    }
+
+    void restoreDefault() {
+        TouchLayout before = layout.copy();
+        TouchLayout defaults = TouchLayout.defaultLayout();
+        layout.buttons().clear();
+        layout.buttons().addAll(defaults.buttons());
+        layout.joystick().x = defaults.joystick().x;
+        layout.joystick().y = defaults.joystick().y;
+        layout.joystick().size = defaults.joystick().size;
+        layout.joystick().opacity = defaults.joystick().opacity;
+        selectedId = null;
+        joystickSelected = false;
+        mode = MODE_NONE;
+        pushUndo(before);
+        changed();
+    }
+
+    private void placeInFreeSpot(TouchLayout.Button b) {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            b.x = 0.5f;
+            b.y = 0.5f;
+            return;
+        }
+        float unit = Math.min(w, h);
+        float bw = b.w * unit;
+        float bh = b.h * unit;
+        // scan a grid near the middle, then the whole screen, for a clear spot
+        float[] guesses = {0.5f, 0.4f, 0.6f, 0.3f, 0.7f, 0.2f, 0.8f};
+        for (float gy : guesses) {
+            for (float gx : guesses) {
+                float cx = gx;
+                float cy = gy;
+                if (isFree(b, cx, cy, bw, bh)) {
+                    b.x = cx;
+                    b.y = cy;
+                    return;
+                }
+            }
+        }
+        // fallback: cascade a little so new buttons do not hide each other
+        b.x = 0.5f;
+        b.y = 0.5f;
+        int tries = layout.buttons().size();
+        for (int i = 0; i < tries; i++) {
+            b.x = 0.30f + ((i % 5) * 0.08f);
+            b.y = 0.35f + ((i / 5) * 0.10f);
+            if (isFree(b, b.x, b.y, bw, bh))
+                return;
+        }
+    }
+
+    private boolean isFree(TouchLayout.Button candidate, float cx, float cy, float bw, float bh) {
+        int w = getWidth();
+        int h = getHeight();
+        float unit = Math.min(w, h);
+        float left = cx * w - bw * 0.5f, right = cx * w + bw * 0.5f;
+        float top = cy * h - bh * 0.5f, bottom = cy * h + bh * 0.5f;
+        if (left < 0 || top < 0 || right > w || bottom > h)
+            return false;
+        for (TouchLayout.Button other : layout.buttons()) {
+            if (other == candidate)
+                continue;
+            RectF r = TouchRenderer.rect(other, w, h);
+            if (left < r.right && right > r.left && top < r.bottom && bottom > r.top)
+                return false;
+        }
+        if (joystickEnabled) {
+            RectF r = TouchRenderer.joystickRect(layout.joystick(), w, h);
+            if (left < r.right && right > r.left && top < r.bottom && bottom > r.top)
+                return false;
+        }
         return true;
     }
 
-    void updateSelected(int opacityPercent, int widthPercent, int heightPercent, boolean visible) {
-        TouchLayout.Item item = selectedItem();
-        if (item == null)
-            return;
-        undo.add(layout.copy());
-        trimUndo();
-        redo.clear();
-        item.opacity = Math.max(10, Math.min(100, opacityPercent)) / 100f;
-        float w = Math.max(4, Math.min(60, widthPercent)) / 100f;
-        float h = Math.max(4, Math.min(60, heightPercent)) / 100f;
-        if (item.isStick()) {
-            float side = Math.max(w, h);
-            item.w = side;
-            item.h = side;
-        } else {
-            item.w = w;
-            item.h = h;
-        }
-        item.visible = visible;
-        keepInside(item);
-        changed();
-    }
-
-    void removeSelected() {
-        TouchLayout.Item item = selectedItem();
-        if (item == null)
-            return;
-        undo.add(layout.copy());
-        trimUndo();
-        redo.clear();
-        layout.items().remove(item);
-        selectedId = null;
-        changed();
-    }
+    // ---- drawing -------------------------------------------------------
 
     private void changed() {
         invalidate();
@@ -176,134 +368,100 @@ final class TouchLayoutEditorView extends View {
             listener.onEditorChanged();
     }
 
-    private void trimUndo() {
-        while (undo.size() > 40)
-            undo.remove(0);
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        gridStep = Math.max(dp(14), Math.min(w, h) / 24f);
-    }
-
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        canvas.drawColor(0xE6080605);
-        drawGrid(canvas);
+        canvas.drawColor(0xFF000000);
+        int width = getWidth();
+        int height = getHeight();
 
-        for (TouchLayout.Item item : layout.items()) {
-            RectF rect = TouchRenderer.rect(item, getWidth(), getHeight());
-            renderer.draw(canvas, item, rect, false, item.visible ? 1f : 0.32f);
+        if (joystickEnabled) {
+            TouchLayout.Joystick j = layout.joystick();
+            RectF r = TouchRenderer.joystickRect(j, width, height);
+            renderer.drawJoystick(canvas, r, j.opacity, r.centerX(), r.centerY(), false);
+        }
+        for (TouchLayout.Button b : layout.buttons()) {
+            if ((b.situations & previewSituation) == 0)
+                continue;
+            RectF r = TouchRenderer.rect(b, width, height);
+            renderer.draw(canvas, b, r, false, 1f);
         }
 
-        TouchLayout.Item selected = selectedItem();
-        if (selected != null) {
-            selectedRect.set(TouchRenderer.rect(selected, getWidth(), getHeight()));
-            drawSelection(canvas, selected, selectedRect);
-        }
-    }
-
-    private void drawGrid(Canvas canvas) {
-        gridPaint.setStyle(Paint.Style.STROKE);
-        gridPaint.setStrokeWidth(1f);
-        for (float x = 0f; x <= getWidth(); x += gridStep) {
-            int index = Math.round(x / gridStep);
-            gridPaint.setColor(index % 4 == 0 ? 0x1AFFF0E1 : 0x0BFFF0E1);
-            canvas.drawLine(x, 0f, x, getHeight(), gridPaint);
-        }
-        for (float y = 0f; y <= getHeight(); y += gridStep) {
-            int index = Math.round(y / gridStep);
-            gridPaint.setColor(index % 4 == 0 ? 0x1AFFF0E1 : 0x0BFFF0E1);
-            canvas.drawLine(0f, y, getWidth(), y, gridPaint);
+        if (joystickSelected) {
+            scratch.set(TouchRenderer.joystickRect(layout.joystick(), width, height));
+            drawSelection(canvas, scratch);
+        } else {
+            TouchLayout.Button b = selectedButton();
+            if (b != null) {
+                scratch.set(TouchRenderer.rect(b, width, height));
+                drawSelection(canvas, scratch);
+            }
         }
     }
 
-    private void drawSelection(Canvas canvas, TouchLayout.Item item, RectF rect) {
-        canvas.drawRect(rect, selectFill);
-        canvas.drawRect(rect, selectPaint);
-
-        float size = Ui.dp(6f);
-        for (float[] point : handlePoints(rect)) {
-            handlePaint.setStyle(Paint.Style.FILL);
-            handlePaint.setColor(Ui.ACCENT);
-            canvas.drawRect(point[0] - size, point[1] - size, point[0] + size, point[1] + size,
-                    handlePaint);
-            handlePaint.setStyle(Paint.Style.STROKE);
-            handlePaint.setStrokeWidth(Ui.dp(1f));
-            handlePaint.setColor(Ui.TEXT_ON_LIGHT);
-            canvas.drawRect(point[0] - size, point[1] - size, point[0] + size, point[1] + size,
-                    handlePaint);
-        }
-
-        String label = item.label + "  " + Math.round(item.w * 100f) + "% x "
-                + Math.round(item.h * 100f) + "%";
-        float textWidth = labelPaint.measureText(label);
-        float padding = dp(6);
-        float textHeight = labelPaint.getFontMetrics().descent
-                - labelPaint.getFontMetrics().ascent;
-        float labelTop = rect.top - textHeight - padding * 2 - dp(7);
-        if (labelTop < 0)
-            labelTop = rect.bottom + dp(7);
-        if (labelTop + textHeight + padding * 2 > getHeight())
-            labelTop = Math.max(0, getHeight() - textHeight - padding * 2);
-        float labelLeft = Math.max(0, Math.min(getWidth() - textWidth - padding * 2,
-                rect.centerX() - textWidth * 0.5f - padding));
-        labelRect.set(labelLeft, labelTop, labelLeft + textWidth + padding * 2,
-                labelTop + textHeight + padding * 2);
-        float labelRadius = Ui.dp(6f);
-        canvas.drawRoundRect(labelRect, labelRadius, labelRadius, labelBackground);
-        canvas.drawRoundRect(labelRect, labelRadius, labelRadius, labelBorder);
-        Paint.FontMetrics metrics = labelPaint.getFontMetrics();
-        canvas.drawText(label, labelRect.left + padding,
-                labelRect.centerY() - (metrics.ascent + metrics.descent) * 0.5f, labelPaint);
+    private void drawSelection(Canvas canvas, RectF rect) {
+        float inset = dp(3f);
+        RectF outline = new RectF(rect.left - inset, rect.top - inset,
+                rect.right + inset, rect.bottom + inset);
+        float min = Math.min(outline.width(), outline.height());
+        float radius = Math.max(dp(8f), min * 0.22f);
+        canvas.drawRoundRect(outline, radius, radius, selectPaint);
+        // corner resize handle
+        float hs = dp(8f);
+        canvas.drawRoundRect(rect.right - hs, rect.bottom - hs, rect.right + hs, rect.bottom + hs,
+                hs * 0.4f, hs * 0.4f, handlePaint);
+        canvas.drawRoundRect(rect.right - hs, rect.bottom - hs, rect.right + hs, rect.bottom + hs,
+                hs * 0.4f, hs * 0.4f, handleStroke);
     }
+
+    private boolean inResizeHandle(RectF rect, float x, float y) {
+        float margin = dp(20f);
+        return x >= rect.right - margin && x <= rect.right + margin
+                && y >= rect.bottom - margin && y <= rect.bottom + margin;
+    }
+
+    // ---- touch ---------------------------------------------------------
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        float x = event.getX(event.getActionIndex());
-        float y = event.getY(event.getActionIndex());
+        int actionIndex = event.getActionIndex();
+        float x = event.getX(actionIndex);
+        float y = event.getY(actionIndex);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (pointerId != -1)
                     return true;
-                pointerId = event.getPointerId(event.getActionIndex());
+                pointerId = event.getPointerId(actionIndex);
                 downX = x;
                 downY = y;
-                if (hasSelection()) {
-                    selectedRect.set(TouchRenderer.rect(selectedItem(), getWidth(), getHeight()));
-                    int hitHandle = handleAt(selectedRect, x, y);
-                    if (hitHandle >= 0) {
-                        gestureItem = selectedItem();
-                        startGesture(hitHandle);
-                        return true;
-                    }
+                RectF selectedRect = currentSelectionRect();
+                if (selectedRect != null && inResizeHandle(selectedRect, x, y)) {
+                    mode = MODE_RESIZE;
+                    gestureBefore = layout.copy();
+                    storeGestureStart(selectedRect);
+                    return true;
                 }
-                TouchLayout.Item hit = itemAt(x, y);
-                if (hit != null) {
-                    selectedId = hit.id;
-                    selectedRect.set(TouchRenderer.rect(hit, getWidth(), getHeight()));
-                    gestureItem = hit;
-                    startGesture(-1);
+                if (selectAt(x, y)) {
+                    selectedRect = currentSelectionRect();
+                    mode = MODE_MOVE;
+                    gestureBefore = layout.copy();
+                    storeGestureStart(selectedRect);
                     if (listener != null)
                         listener.onEditorChanged();
                 } else {
-                    selectedId = null;
-                    gestureItem = null;
-                    changed();
+                    clearSelection();
                 }
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (event.findPointerIndex(pointerId) == -1)
+                if (pointerId == -1 || event.findPointerIndex(pointerId) == -1)
                     return true;
                 updateGesture(x, y);
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
-                if (event.getPointerId(event.getActionIndex()) != pointerId)
+                if (event.getPointerId(actionIndex) != pointerId)
                     return true;
                 finishGesture();
                 return true;
@@ -315,146 +473,142 @@ final class TouchLayoutEditorView extends View {
         }
     }
 
-    private void startGesture(int handleIndex) {
-        mode = handleIndex >= 0 ? MODE_RESIZE : MODE_MOVE;
-        handle = handleIndex;
-        gestureBefore = layout.copy();
-        startX = gestureItem.x;
-        startY = gestureItem.y;
-        startW = gestureItem.w;
-        startH = gestureItem.h;
+    private RectF currentSelectionRect() {
+        if (joystickSelected) {
+            return TouchRenderer.joystickRect(layout.joystick(), getWidth(), getHeight());
+        }
+        TouchLayout.Button b = selectedButton();
+        if (b != null)
+            return TouchRenderer.rect(b, getWidth(), getHeight());
+        return null;
+    }
+
+    private boolean selectAt(float x, float y) {
+        int width = getWidth();
+        int height = getHeight();
+        for (int i = layout.buttons().size() - 1; i >= 0; i--) {
+            TouchLayout.Button b = layout.buttons().get(i);
+            if ((b.situations & previewSituation) == 0)
+                continue;
+            if (TouchRenderer.rect(b, width, height).contains(x, y)) {
+                selectedId = b.id;
+                joystickSelected = false;
+                return true;
+            }
+        }
+        if (joystickEnabled) {
+            if (TouchRenderer.joystickRect(layout.joystick(), width, height).contains(x, y)) {
+                selectedId = null;
+                joystickSelected = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void storeGestureStart(RectF rect) {
+        movingButton = selectedButton();
+        if (joystickSelected) {
+            TouchLayout.Joystick j = layout.joystick();
+            startX = j.x;
+            startY = j.y;
+            startW = j.size;
+            startH = j.size;
+        } else if (movingButton != null) {
+            startX = movingButton.x;
+            startY = movingButton.y;
+            startW = movingButton.w;
+            startH = movingButton.h;
+        } else {
+            startX = rect.centerX() / Math.max(1, getWidth());
+            startY = rect.centerY() / Math.max(1, getHeight());
+            startW = rect.width() / (float) Math.min(getWidth(), getHeight());
+            startH = rect.height() / (float) Math.min(getWidth(), getHeight());
+        }
     }
 
     private void updateGesture(float x, float y) {
-        if (gestureItem == null || mode == MODE_NONE)
+        if (mode == MODE_NONE)
             return;
-        float unit = Math.max(1f, Math.min(getWidth(), getHeight()));
-        float dx = (x - downX) / Math.max(1f, getWidth());
-        float dy = (y - downY) / Math.max(1f, getHeight());
+        int width = Math.max(1, getWidth());
+        int height = Math.max(1, getHeight());
+        float unit = Math.min(width, height);
+        float dx = x - downX;
+        float dy = y - downY;
 
-        if (mode == MODE_MOVE) {
-            gestureItem.x = startX + dx;
-            gestureItem.y = startY + dy;
-            gestureItem.x = snapX(gestureItem.x);
-            gestureItem.y = snapY(gestureItem.y);
-            keepInside(gestureItem);
-        } else {
-            float left = startX - startW * unit * 0.5f / getWidth();
-            float right = startX + startW * unit * 0.5f / getWidth();
-            float top = startY - startH * unit * 0.5f / getHeight();
-            float bottom = startY + startH * unit * 0.5f / getHeight();
-            float minW = 0.05f * unit / getWidth();
-            float minH = 0.05f * unit / getHeight();
-
-            if (handle == 0 || handle == 6 || handle == 7)
-                left = Math.min(right - minW, Math.max(0f, left + dx));
-            if (handle == 2 || handle == 3 || handle == 4)
-                right = Math.max(left + minW, Math.min(1f, right + dx));
-            if (handle == 0 || handle == 1 || handle == 2)
-                top = Math.min(bottom - minH, Math.max(0f, top + dy));
-            if (handle == 4 || handle == 5 || handle == 6)
-                bottom = Math.max(top + minH, Math.min(1f, bottom + dy));
-
-            float newW = (right - left) * getWidth() / unit;
-            float newH = (bottom - top) * getHeight() / unit;
-            float cx = (left + right) * 0.5f;
-            float cy = (top + bottom) * 0.5f;
-            gestureItem.x = cx;
-            gestureItem.y = cy;
-            gestureItem.w = Math.max(0.05f, newW);
-            gestureItem.h = Math.max(0.05f, newH);
-            gestureItem.w = snapSize(gestureItem.w);
-            gestureItem.h = snapSize(gestureItem.h);
-            gestureItem.x = snapX(gestureItem.x);
-            gestureItem.y = snapY(gestureItem.y);
-            if (gestureItem.isStick()) {
-                float side = Math.max(gestureItem.w, gestureItem.h);
-                gestureItem.w = side;
-                gestureItem.h = side;
+        if (joystickSelected) {
+            TouchLayout.Joystick j = layout.joystick();
+            if (mode == MODE_MOVE) {
+                j.x = startX + dx / width;
+                j.y = startY + dy / height;
+                keepJoystickInside();
+            } else {
+                float left = startX - startW * unit * 0.5f;
+                float top = startY - startH * unit * 0.5f;
+                float side = Math.max(0.08f, Math.min(0.6f,
+                        Math.max(startW + dx / unit, startH + dy / unit)));
+                j.size = side;
+                j.x = (left + side * unit * 0.5f) / width;
+                j.y = (top + side * unit * 0.5f) / height;
+                keepJoystickInside();
             }
-            keepInside(gestureItem);
+            invalidate();
+            return;
+        }
+        TouchLayout.Button b = movingButton;
+        if (b == null || layout.find(b.id) == null) {
+            mode = MODE_NONE;
+            return;
+        }
+        if (mode == MODE_MOVE) {
+            b.x = startX + dx / width;
+            b.y = startY + dy / height;
+            keepInside(b);
+        } else {
+            float left = (startX - startW * unit * 0.5f / width) * width;
+            float top = (startY - startH * unit * 0.5f / height) * height;
+            float newW = Math.max(0.045f, Math.min(0.6f, startW + dx / unit));
+            float newH = Math.max(0.045f, Math.min(0.6f, startH + dy / unit));
+            b.w = newW;
+            b.h = newH;
+            float leftPx = Math.max(0f, Math.min(width - newW * unit, left));
+            float topPx = Math.max(0f, Math.min(height - newH * unit, top));
+            b.x = (leftPx + newW * unit * 0.5f) / width;
+            b.y = (topPx + newH * unit * 0.5f) / height;
+            keepInside(b);
         }
         invalidate();
     }
 
     private void finishGesture() {
-        if (gestureItem != null && gestureBefore != null &&
-                !gestureBefore.toJson().equals(layout.toJson())) {
-            undo.add(gestureBefore);
-            trimUndo();
-            redo.clear();
+        if (mode != MODE_NONE && gestureBefore != null
+                && !gestureBefore.toJson().equals(layout.toJson())) {
+            pushUndo(gestureBefore);
         }
-        gestureItem = null;
         gestureBefore = null;
+        movingButton = null;
         mode = MODE_NONE;
-        handle = -1;
         pointerId = -1;
         if (listener != null)
             listener.onEditorChanged();
         invalidate();
     }
 
-    private TouchLayout.Item itemAt(float x, float y) {
-        float slop = dp(6);
-        for (int i = layout.items().size() - 1; i >= 0; i--) {
-            TouchLayout.Item item = layout.items().get(i);
-            itemRect.set(TouchRenderer.rect(item, getWidth(), getHeight()));
-            itemRect.inset(-slop, -slop);
-            if (itemRect.contains(x, y))
-                return item;
-        }
-        return null;
+    private void keepInside(TouchLayout.Button b) {
+        float unit = Math.min(getWidth(), getHeight());
+        float halfW = b.w * unit * 0.5f / Math.max(1f, getWidth());
+        float halfH = b.h * unit * 0.5f / Math.max(1f, getHeight());
+        b.x = Math.max(halfW, Math.min(1f - halfW, b.x));
+        b.y = Math.max(halfH, Math.min(1f - halfH, b.y));
     }
 
-    private int handleAt(RectF rect, float x, float y) {
-        float radius = dp(16);
-        float[][] points = {
-                {rect.left, rect.top}, {rect.centerX(), rect.top}, {rect.right, rect.top},
-                {rect.right, rect.centerY()}, {rect.right, rect.bottom},
-                {rect.centerX(), rect.bottom}, {rect.left, rect.bottom},
-                {rect.left, rect.centerY()},
-        };
-        for (int i = 0; i < points.length; i++) {
-            if (Math.hypot(x - points[i][0], y - points[i][1]) <= radius)
-                return i;
-        }
-        return -1;
-    }
-
-    private static float[][] handlePoints(RectF rect) {
-        return new float[][]{
-                {rect.left, rect.top}, {rect.centerX(), rect.top}, {rect.right, rect.top},
-                {rect.right, rect.centerY()}, {rect.right, rect.bottom},
-                {rect.centerX(), rect.bottom}, {rect.left, rect.bottom},
-                {rect.left, rect.centerY()},
-        };
-    }
-
-    private void keepInside(TouchLayout.Item item) {
-        float unit = Math.max(1f, Math.min(getWidth(), getHeight()));
-        float halfW = item.w * unit * 0.5f / Math.max(1f, getWidth());
-        float halfH = item.h * unit * 0.5f / Math.max(1f, getHeight());
-        item.x = Math.max(halfW, Math.min(1f - halfW, item.x));
-        item.y = Math.max(halfH, Math.min(1f - halfH, item.y));
-    }
-
-    private float snapX(float value) {
-        float step = gridStep / Math.max(1f, getWidth());
-        return Math.round(value / step) * step;
-    }
-
-    private float snapY(float value) {
-        float step = gridStep / Math.max(1f, getHeight());
-        return Math.round(value / step) * step;
-    }
-
-    private float snapSize(float value) {
-        float unit = Math.max(1f, Math.min(getWidth(), getHeight()));
-        float step = gridStep / unit;
-        return Math.round(value / step) * step;
-    }
-
-    private float dp(float value) {
-        return value * getResources().getDisplayMetrics().density;
+    private void keepJoystickInside() {
+        TouchLayout.Joystick j = layout.joystick();
+        float unit = Math.min(getWidth(), getHeight());
+        float half = j.size * unit * 0.5f;
+        float halfW = half / Math.max(1f, getWidth());
+        float halfH = half / Math.max(1f, getHeight());
+        j.x = Math.max(halfW, Math.min(1f - halfW, j.x));
+        j.y = Math.max(halfH, Math.min(1f - halfH, j.y));
     }
 }

@@ -104,6 +104,7 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             gyroSensor = gyroSensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         if (mLayout != null && prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true)) {
             controls = new TouchControlsView(this, TouchLayout.load(prefs),
+                    prefs.getBoolean(LauncherSettings.KEY_JOYSTICK, false),
                     prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100) / 100f,
                     prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_X, false),
                     prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false));
@@ -313,7 +314,7 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         if (command == COMMAND_USER + 1 && param instanceof Integer) {
             int state = (Integer) param;
             if (controls != null)
-                controls.setGameState((state & 1) != 0, (state & 64) != 0, (state & 2) != 0,
+                controls.setGameState((state & 1) != 0, (state & 256) != 0, (state & 2) != 0,
                         (state & 4) != 0, (state & 8) != 0, (state & 16) != 0, (state & 32) != 0);
             setAiming((state & 128) != 0);
             return true;

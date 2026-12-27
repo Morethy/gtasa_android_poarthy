@@ -1451,9 +1451,6 @@ void diPadInit()
 // What WinMain does after diPadInit, for the joypad's bindings: gta_sa.set's, as ControlsManager.LoadSettings reads
 // them. Only the JOY_STICK column is taken from the file (the keys and the mouse stay as they are now); a file with
 // no joypad binding at all (saved while no pad was plugged in) leaves InitDefaultControlConfigJoyPad's defaults.
-#if defined(__ANDROID__)
-static void EnsureTouchDPadBindings();
-#endif
 static void ReloadSavedPadBindings()
 {
     static CControllerConfig now[NUM_OF_CONTROLLER_ACTIONS][MAX_WAYS_OF_CONTROL];
@@ -1485,27 +1482,8 @@ static void ReloadSavedPadBindings()
     }
     fprintf(stderr, "pads: %s\n",
             saved && loaded ? "the joypad bindings saved in gta_sa.set" : "the default joypad bindings");
-#if defined(__ANDROID__)
-    EnsureTouchDPadBindings();
-#endif
 }
 
-#if defined(__ANDROID__)
-// The phone's overlay has a D-pad and no keyboard, so its right and left arrows are
-// the only way to answer a conversation (a girlfriend's invitation, a story prompt):
-// the game's CONVERSATION_YES/NO actions. A gta_sa.set copied from a PC may bind the
-// pad differently or not at all, or restore the mouse's bindings, so the D-pad's own
-// bindings are put back after every settings load and pad re-enumeration.
-static void EnsureTouchDPadBindings()
-{
-    ControlsManager.SetControllerKeyAssociatedWithAction(CONVERSATION_YES, JOYBUTTON_FOURTEEN, JOY_STICK);
-    ControlsManager.SetControllerKeyAssociatedWithAction(CONVERSATION_NO, JOYBUTTON_SIXTEEN, JOY_STICK);
-    ControlsManager.SetControllerKeyAssociatedWithAction(GROUP_CONTROL_FWD, JOYBUTTON_THIRTEEN, JOY_STICK);
-    ControlsManager.SetControllerKeyAssociatedWithAction(GROUP_CONTROL_BWD, JOYBUTTON_FIFTHTEEN, JOY_STICK);
-    ControlsManager.SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_UP, JOYBUTTON_THIRTEEN, JOY_STICK);
-    ControlsManager.SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_DOWN, JOYBUTTON_FIFTHTEEN, JOY_STICK);
-}
-#endif
 
 // SDL saw a pad plugged in or unplugged: PC's pads are found again as WinMain finds them (diPadInit, which gives a
 // new pad 0 InitDefaultControlConfigJoyPad's defaults), then the saved bindings are put back over the defaults
@@ -1643,62 +1621,18 @@ extern "C" int WINAPI ShowCursor(BOOL show)
 }
 
 #if defined(__ANDROID__)
-static bool PortVehicleUsesSideJobR3(int32 model)
-{
-    switch (model)
-    {
-    case MODEL_TAXI:
-    case MODEL_CABBIE:
-    case MODEL_AMBULAN:
-    case MODEL_FIRETRUK:
-    case MODEL_HUNTER:
-    case MODEL_ENFORCER:
-    case MODEL_RHINO:
-    case MODEL_BARRACKS:
-    case MODEL_FBIRANCH:
-    case MODEL_COPBIKE:
-    case MODEL_FBITRUCK:
-    case MODEL_COPCARLA:
-    case MODEL_COPCARSF:
-    case MODEL_COPCARVG:
-    case MODEL_COPCARRU:
-    case MODEL_SWATVAN:
-    case MODEL_BOXBURG:
-    case MODEL_FREIGHT:
-    case MODEL_STREAK:
-    case MODEL_BROADWAY:
-    case MODEL_BMX:
-    case MODEL_FAGGIO:
-    case MODEL_FREEWAY:
-        return true;
-    default:
-        return false;
-    }
-}
-
-static bool PortVehicleUsesR3(CVehicle *pVehicle)
+// A car with usable installed hydraulics: the "Car with hydraulics" situation. This
+// is the hydraulics check alone, without side-job vehicles
+// and planes.
+static bool PortVehicleHasHydraulics(CVehicle *pVehicle)
 {
     if (pVehicle == NULL || pVehicle->GetStatus() != STATUS_PLAYER)
         return false;
-
-    int32 model = pVehicle->GetModelIndex();
-    if (PortVehicleUsesSideJobR3(model))
-        return true;
-
-    if (pVehicle->GetVehicleType() == VEHICLE_TYPE_PLANE)
-    {
-        if (model == MODEL_CROPDUST || model == MODEL_STUNT)
-            return true;
-        return model != MODEL_RCBARON && pVehicle->pFlyingHandling != NULL &&
-               pVehicle->pFlyingHandling->fGearUpResMult < 1.0f;
-    }
-
     if (pVehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR ||
         !(pVehicle->hFlagsLocal & HF_HYDRAULICS_INSTALLED) ||
         (pVehicle->hFlagsLocal & HF_HYDRAULICS_NOT_AVAILABLE) || pVehicle->m_nSpecialColModel < 0)
         return false;
-
-    switch (model)
+    switch (pVehicle->GetModelIndex())
     {
     case MODEL_RCTIGER:
     case MODEL_PACKER:
@@ -1718,8 +1652,8 @@ static bool PortVehicleUsesR3(CVehicle *pVehicle)
 #endif
 
 // The map screen, noted by its input handler (Frontend.cpp's SCR_MAP case) so the
-// touch overlay can give Circle its waypoint meaning there: the screen itself is
-// private to CMenuManager, and the handler runs once a frame while it is open.
+// overlay can show the map situation's buttons there: the screen itself is private
+// to CMenuManager, and the handler runs once a frame while it is open.
 static unsigned long long s_mapScreenTime;
 
 extern "C" void PortNoteMapScreen(void) { __atomic_store_n(&s_mapScreenTime, PortNanoseconds(), __ATOMIC_RELAXED); }
@@ -1730,9 +1664,8 @@ static bool PortIsMapScreen(void)
     return noted != 0 && PortNanoseconds() - noted < 250000000ULL;
 }
 
-// Whether the game is waiting for the player's yes/no answer to a conversation.
-// The PC pad answers it with D-pad right (yes) and left (no); the touch overlay
-// shows those two arrows as YES/NO while this is true.
+// Whether the game is waiting for the player's yes/no answer to a conversation,
+// so the overlay can show the conversation situation's buttons while this is true.
 static bool PortConversationPrompt()
 {
     for (int i = 0; i < NUM_CONVERSATIONS; i++) {
@@ -1897,6 +1830,15 @@ static void TraceGameRate()
 static int frameRate;
 
 extern "C" int PortFrameRate(void) { return __atomic_load_n(&frameRate, __ATOMIC_RELAXED); }
+
+// The game's frame counter, for the overlay's minimum press length: a quick tap holds
+// its key or mouse button down until at least one game frame has passed.
+static unsigned long long gameFrameCount;
+
+extern "C" unsigned long long PortGameFrameCount(void)
+{
+    return __atomic_load_n(&gameFrameCount, __ATOMIC_RELAXED);
+}
 
 static void SampleFrameRate()
 {
@@ -2097,15 +2039,13 @@ int main(int argc, char **argv)
         diPadInit();
     }
 #if defined(__ANDROID__)
-    // On Android the on-screen pad is a real game controller, so the game runs in its
-    // console (joypad) mode from the first frame. Activities and missions that ask
-    // IS_PC_USING_JOYPAD then take their controller path instead of waiting for a mouse
-    // or keyboard that a phone does not have.
-    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_JOYPAD;
-    // The camera is the mouse's, though: the touch overlay drags the view by sending
-    // relative mouse motion (window_sdl2.cpp's PortWindowGetMouseState feeds it to
-    // DirectInput), and PC's third-person camera only reads the mouse when this is set.
+    // The on-screen controls are PC keyboard and mouse keys, so the game runs in its
+    // real PC mouse and keyboard mode: in-game help shows PC key names, and the keyboard
+    // and mouse actions take their PC paths. The camera still reads relative mouse
+    // motion from the touch drag (window_sdl2.cpp's PortWindowGetMouseState feeds it to
+    // DirectInput); PC's third-person camera only reads the mouse when this is set.
     // Mouse steering and flying would turn the car from the same drag, so they stay off.
+    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
     CCamera::m_bUseMouse3rdPerson = true;
     CVehicle::m_bEnableMouseSteering = false;
     CVehicle::m_bEnableMouseFlying = false;
@@ -2140,15 +2080,13 @@ int main(int argc, char **argv)
     }
     CFileMgr::SetDir("");
 #if defined(__ANDROID__)
-    // gta_sa.set may remember the mouse from a file copied off a PC: the phone's pad
-    // is still the controller the game has to see.
-    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_JOYPAD;
-    // but the camera is the touch drag's, sent as relative mouse motion
+    // gta_sa.set may remember another control method from a file copied off a PC:
+    // the overlay is PC keyboard and mouse, so put the PC mode back.
+    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
+    // the camera is the touch drag's, sent as relative mouse motion
     CCamera::m_bUseMouse3rdPerson = true;
     CVehicle::m_bEnableMouseSteering = false;
     CVehicle::m_bEnableMouseFlying = false;
-    // and its D-pad still answers conversations: right = yes, left = no
-    EnsureTouchDPadBindings();
 #endif
     // the selection window's resolution, now that the controls in memory are the file's (see dialogModeToSave)
     if (dialogModeToSave) {
@@ -2186,14 +2124,14 @@ int main(int argc, char **argv)
             // conversation waits for yes/no. Only changes cross into Java; SDL_AndroidSendMessage posts them to
             // GameActivity.onUnhandledMessage.
             {
-                // Keep the phone in console mode even if a copied gta_sa.set or the game's
-                // own menu says mouse: the overlay only speaks the pad's language. The
-                // camera still reads the mouse, which is how the drag reaches it; mouse
-                // steering and flying are off so a drag turns the head, not the car.
-                if (FrontEndMenuManager.m_ControlMethod != CONTROL_METHOD_JOYPAD ||
+                // Keep the phone in PC mouse and keyboard mode even if a copied gta_sa.set
+                // or the game's own menu says joypad. The camera still reads the mouse,
+                // which is how the drag reaches it; mouse steering and flying are off so a
+                // drag turns the head, not the car.
+                if (FrontEndMenuManager.m_ControlMethod != CONTROL_METHOD_MOUSE_KEYBOARD ||
                     !CCamera::m_bUseMouse3rdPerson || CVehicle::m_bEnableMouseSteering ||
                     CVehicle::m_bEnableMouseFlying) {
-                    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_JOYPAD;
+                    FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
                     CCamera::m_bUseMouse3rdPerson = true;
                     CVehicle::m_bEnableMouseSteering = false;
                     CVehicle::m_bEnableMouseFlying = false;
@@ -2215,8 +2153,9 @@ int main(int argc, char **argv)
                 // a conversation is waiting for D-pad right (yes) or left (no)
                 if (gGameState == GS_PLAYING_GAME && PortConversationPrompt())
                     now |= 8;
-                if (pPlayerVehicle && PortVehicleUsesR3(pPlayerVehicle))
-                    now |= 64;
+                // a car with installed hydraulics (the hydraulics situation)
+                if (pPlayerVehicle && PortVehicleHasHydraulics(pPlayerVehicle))
+                    now |= 256;
                 // the camera the player asked for while aiming: on foot, in a car, or a scoped/first-person weapon
                 if (gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_field5c &&
                     !CCutsceneMgr::IsCutsceneRunning() &&
@@ -2228,6 +2167,7 @@ int main(int argc, char **argv)
                 }
             }
 #endif
+            __atomic_add_fetch(&gameFrameCount, 1, __ATOMIC_RELAXED);
             SampleFrameRate();
             switch (gGameState) {
             case GS_START_UP:

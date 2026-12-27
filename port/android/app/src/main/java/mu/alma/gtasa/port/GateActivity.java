@@ -102,6 +102,7 @@ public class GateActivity extends Activity {
     private boolean invertX;
     private boolean invertY;
     private int lookSensitivity;
+    private boolean joystickEnabled;
     private boolean gyroAim;
     private boolean gyroInvertX;
     private boolean gyroInvertY;
@@ -142,11 +143,19 @@ public class GateActivity extends Activity {
     private final List<LauncherDialog> openDialogs = new ArrayList<LauncherDialog>();
 
     private TouchLayoutEditorView layoutEditor;
-    private FrameLayout editorToolbarHost;
-    private LinearLayout editorToolbar;
-    private LauncherButton undoButton;
-    private LauncherButton redoButton;
-    private LauncherButton propsButton;
+    private FrameLayout editorChromeHost;
+    private FlatButton undoButton;
+    private FlatButton redoButton;
+    private FlatButton propsButton;
+    private FlatButton addButton;
+    private FlatButton saveButton;
+    private FlatButton restoreButton;
+    private final List<FlatButton> chipButtons = new ArrayList<FlatButton>();
+    private PropsPanelView propsPanel;
+    private boolean propsOpen;
+    private String panelBoundKey;
+    private KeyAddView addView;
+    private EditorDialogView editorDialog;
 
     private int insetLeft;
     private int insetTop;
@@ -240,19 +249,25 @@ public class GateActivity extends Activity {
     protected void onPause() {
         super.onPause();
         saveSettings();
-        if (layoutEditor != null)
-            layoutEditor.layout().save(prefs);
         dismissDialogs();
     }
 
     @Override
     public void onBackPressed() {
+        if (editorDialog != null) {
+            dismissEditorDialog();
+            return;
+        }
+        if (addView != null) {
+            closeAddScreen();
+            return;
+        }
         if (!openDialogs.isEmpty()) {
             openDialogs.get(openDialogs.size() - 1).dismiss();
             return;
         }
         if (layoutEditor != null) {
-            saveLayoutAndClose();
+            requestLeaveEditor();
             return;
         }
         super.onBackPressed();
@@ -323,8 +338,13 @@ public class GateActivity extends Activity {
         int padTop = insetTop + Ui.dpi(16f);
         int padBottom = insetBottom + Ui.dpi(20f);
         shellHost.setPadding(padLeft, padTop, padRight, padBottom);
-        if (editorToolbarHost != null)
-            editorToolbarHost.setPadding(padLeft, insetTop + Ui.dpi(8f), padRight, insetBottom);
+        if (editorChromeHost != null && layoutEditor != null) {
+            editorChromeHost.setPadding(insetLeft + Ui.dpi(16f), insetTop + Ui.dpi(6f),
+                    insetRight + Ui.dpi(16f), insetBottom + Ui.dpi(6f));
+            updatePropsPanelSize();
+        }
+        if (addView != null)
+            addView.setSafeInsets(insetLeft, insetTop, insetRight, insetBottom);
         if (toast != null) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) toast.getLayoutParams();
             lp.leftMargin = padLeft;
@@ -344,6 +364,7 @@ public class GateActivity extends Activity {
         fullscreen = prefs.getBoolean(LauncherSettings.KEY_FULLSCREEN, true);
         fpsCounter = prefs.getBoolean(LauncherSettings.KEY_FPS, true);
         showControls = prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true);
+        joystickEnabled = prefs.getBoolean(LauncherSettings.KEY_JOYSTICK, false);
         audio = prefs.getBoolean(LauncherSettings.KEY_AUDIO, true);
         invertX = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_X, false);
         invertY = prefs.getBoolean(LauncherSettings.KEY_LOOK_INVERT_Y, false);
@@ -943,8 +964,10 @@ public class GateActivity extends Activity {
 
     private void buildTouchLeft(LinearLayout content) {
         addSectionHeader(content, "TOUCH CONTROLS", 0, 8, Ui.ACCENT_HEADER);
-        addToggleRow(content, "On-screen controls", "Draw touch controls over the game",
+        addToggleRow(content, "On-screen controls", "Draw the keyboard and mouse buttons over the game",
                 showControls, (row, checked) -> showControls = checked);
+        addToggleRow(content, "Joystick", "Show the analog joystick on screen",
+                joystickEnabled, (row, checked) -> joystickEnabled = checked);
         SliderView sensitivity = new SliderView(this, "Screen touch sensitivity",
                 "Camera drag speed when touching the screen", 30, 250, lookSensitivity, 1, "%");
         sensitivity.setOnValueChangedListener((view, value) -> lookSensitivity = value);
@@ -981,22 +1004,21 @@ public class GateActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
 
         TextView layoutNote = footnote(
-                "Open the layout editor to drag, resize, fade or hide each control, and to add "
-                        + "the optional D-pad. The saved layout is used by the game the next time "
-                        + "it starts.");
+                "Open the layout editor to move and resize every button, change its name, size, "
+                        + "opacity and mode, choose the situations where it shows, and add any "
+                        + "PC key or mouse action. The saved layout is used by the game the next "
+                        + "time it starts.");
         LinearLayout.LayoutParams lp = matchWrap();
         lp.topMargin = Ui.dpi(12f);
         content.addView(layoutNote, lp);
 
         addSectionHeader(content, "CONTROLS", 20, 8, Ui.ACCENT_HEADER);
         content.addView(footnote(
-                "Touch the joystick's half of the screen to move. Drag on the other half to "
-                        + "turn the camera. Cross fires or accelerates, Square sprints or brakes, "
-                        + "Triangle jumps or pulls the handbrake, Circle enters or exits. L1/L2 "
-                        + "and R1/R2 are the shoulders, Start pauses, Select changes the camera. "
-                        + "The joystick also navigates menus and answers conversations (right = "
-                        + "yes, left = no). Move buttons with Edit Layout; the optional D-pad "
-                        + "can be added there. A paired controller works too."), matchWrap());
+                "Buttons send real PC keys and mouse actions: a button named F sends the F key, "
+                        + "and in-game help shows PC key names. Drag on empty screen to turn the "
+                        + "camera, or drag from a mouse button while it stays held. The optional "
+                        + "joystick adds analog movement on the left stick. A paired controller "
+                        + "works too."), matchWrap());
     }
 
     // ---- tab: COMMUNITY --------------------------------------------------
@@ -1237,194 +1259,414 @@ public class GateActivity extends Activity {
             return;
         saveSettings();
         final TouchLayoutEditorView editor =
-                new TouchLayoutEditorView(this, TouchLayout.load(prefs));
+                new TouchLayoutEditorView(this, TouchLayout.load(prefs), joystickEnabled);
         layoutEditor = editor;
-        editor.setListener(this::updateEditorButtons);
+        previewSituation = TouchLayout.SIT_ON_FOOT;
+        editor.setPreviewSituation(previewSituation);
+        editor.setListener(this::updateEditorChrome);
         rootFrame.addView(editor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        editorToolbarHost = new FrameLayout(this);
-        editorToolbar = new LinearLayout(this);
-        editorToolbar.setOrientation(LinearLayout.HORIZONTAL);
-        editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        editorToolbar.setPadding(Ui.dpi(4f), Ui.dpi(4f), Ui.dpi(4f), Ui.dpi(4f));
-        editorToolbar.setBackground(Ui.rounded(0xF2161210, Ui.BORDER_SUBTLE, 10f, 1f));
-        editorToolbar.setClipChildren(false);
-        editorToolbar.setClipToPadding(false);
-
-        undoButton = makeToolbarButton("Undo", LauncherButton.STYLE_SECONDARY,
-                () -> editor.undo());
-        redoButton = makeToolbarButton("Redo", LauncherButton.STYLE_SECONDARY,
-                () -> editor.redo());
-        propsButton = makeToolbarButton("Props", LauncherButton.STYLE_SECONDARY,
-                this::showPropsDialog);
-        LauncherButton addButton = makeToolbarButton("+ Add", LauncherButton.STYLE_SECONDARY,
-                this::showAddDialog);
-        LauncherButton saveButton = makeToolbarButton("Save", LauncherButton.STYLE_PRIMARY,
-                this::saveLayoutAndClose);
-        addToolbarButton(undoButton);
-        addToolbarButton(redoButton);
-        addToolbarButton(propsButton);
-        addToolbarButton(addButton);
-        addToolbarButton(saveButton);
-
-        FrameLayout.LayoutParams toolbarLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(56f), Gravity.TOP);
-        editorToolbarHost.addView(editorToolbar, toolbarLp);
-        rootFrame.addView(editorToolbarHost, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildEditorChrome(editor);
         applyChromeInsets();
-        updateEditorButtons();
+        updateEditorChrome();
         if (toast != null)
             toast.bringToFront();
         editor.requestFocus();
     }
 
-    private LauncherButton makeToolbarButton(String label, int style, Runnable action) {
-        LauncherButton button = new LauncherButton(this);
-        button.setStyle(style);
-        button.setLabel(label);
-        button.setOnClickListener(v -> action.run());
-        return button;
+    private int previewSituation = TouchLayout.SIT_ON_FOOT;
+
+    private void buildEditorChrome(final TouchLayoutEditorView editor) {
+        editorChromeHost = new FrameLayout(this);
+        editorChromeHost.setClipChildren(false);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        undoButton = new FlatButton(this);
+        undoButton.setStyle(FlatButton.STYLE_GREY);
+        undoButton.setLabel("Undo");
+        undoButton.setOnClickListener(v -> editor.undo());
+        redoButton = new FlatButton(this);
+        redoButton.setStyle(FlatButton.STYLE_GREY);
+        redoButton.setLabel("Redo");
+        redoButton.setOnClickListener(v -> editor.redo());
+        propsButton = new FlatButton(this);
+        propsButton.setStyle(FlatButton.STYLE_GREY);
+        propsButton.setLabel("Props");
+        propsButton.setOnClickListener(v -> toggleProps());
+        addButton = new FlatButton(this);
+        addButton.setStyle(FlatButton.STYLE_GREY);
+        addButton.setLabel("+ Add");
+        addButton.setOnClickListener(v -> showAddScreen());
+        saveButton = new FlatButton(this);
+        saveButton.setStyle(FlatButton.STYLE_GREEN);
+        saveButton.setLabel("Save");
+        saveButton.setOnClickListener(v -> saveLayoutAndClose());
+        addTopButton(topRow, undoButton);
+        addTopButton(topRow, redoButton);
+        addTopButton(topRow, propsButton);
+        addTopButton(topRow, addButton);
+        addTopButton(topRow, saveButton);
+        header.addView(topRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(44f)));
+
+        LinearLayout secondRow = new LinearLayout(this);
+        secondRow.setOrientation(LinearLayout.HORIZONTAL);
+        secondRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(34f));
+        secondLp.topMargin = Ui.dpi(6f);
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        int[] chipWidths = {58, 58, 78, 48, 44, 64, 44};
+        chipButtons.clear();
+        for (int i = 0; i < TouchLayout.SITUATION_BITS.length; i++) {
+            final int bit = TouchLayout.SITUATION_BITS[i];
+            FlatButton chip = new FlatButton(this);
+            chip.setStyle(FlatButton.STYLE_DARK);
+            chip.setPill(true);
+            chip.setLabel(TouchLayout.SITUATION_NAMES[i]);
+            chip.setActive(bit == previewSituation);
+            chip.setOnClickListener(v -> {
+                if (layoutEditor != null)
+                    layoutEditor.setPreviewSituation(bit);
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    Ui.dpi(chipWidths[i]), ViewGroup.LayoutParams.MATCH_PARENT);
+            clp.setMarginEnd(Ui.dpi(5f));
+            chipRow.addView(chip, clp);
+            chipButtons.add(chip);
+        }
+        scroll.addView(chipRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        secondRow.addView(scroll, scrollLp);
+
+        restoreButton = new FlatButton(this);
+        restoreButton.setStyle(FlatButton.STYLE_DARK);
+        restoreButton.setPill(true);
+        restoreButton.setLabel("Restore default layout");
+        restoreButton.setOnClickListener(v -> confirmRestoreDefault());
+        LinearLayout.LayoutParams restoreLp = new LinearLayout.LayoutParams(
+                Ui.dpi(152f), ViewGroup.LayoutParams.MATCH_PARENT);
+        restoreLp.setMarginStart(Ui.dpi(6f));
+        secondRow.addView(restoreButton, restoreLp);
+
+        header.addView(secondRow, secondLp);
+        editorChromeHost.addView(header, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+
+        propsPanel = new PropsPanelView(this);
+        propsPanel.setVisibility(View.GONE);
+        propsPanel.setListener(new PropsPanelView.Listener() {
+            @Override
+            public void onBeginEdit() {
+                if (layoutEditor != null)
+                    layoutEditor.beginEdit();
+            }
+
+            @Override
+            public void onEndEdit() {
+                if (layoutEditor != null)
+                    layoutEditor.endEdit();
+                updateEditorChrome();
+            }
+
+            @Override
+            public void onLabelChanged(String label) {
+                if (layoutEditor != null)
+                    layoutEditor.setLabelLive(label);
+            }
+
+            @Override
+            public void onSizeChanged(float heightFraction) {
+                if (layoutEditor == null)
+                    return;
+                layoutEditor.setSizeLive(heightFraction);
+                if (layoutEditor.isJoystickSelected())
+                    propsPanel.setJoystickSize(heightFraction);
+            }
+
+            @Override
+            public void onOpacityChanged(float opacity) {
+                if (layoutEditor == null)
+                    return;
+                layoutEditor.setOpacityLive(opacity);
+                if (layoutEditor.isJoystickSelected())
+                    propsPanel.setJoystickOpacity(opacity);
+            }
+
+            @Override
+            public void onToggleChanged(boolean toggle) {
+                if (layoutEditor != null)
+                    layoutEditor.setToggleLive(toggle);
+            }
+
+            @Override
+            public void onSituationChanged(int bit, boolean on) {
+                if (layoutEditor != null)
+                    layoutEditor.setSituationLive(bit, on);
+                updateEditorChrome();
+            }
+
+            @Override
+            public void onDuplicate() {
+                if (layoutEditor != null) {
+                    layoutEditor.duplicateSelected();
+                    updateEditorChrome();
+                }
+            }
+
+            @Override
+            public void onDelete() {
+                if (layoutEditor != null) {
+                    layoutEditor.deleteSelected();
+                    closePropsPanel();
+                    updateEditorChrome();
+                }
+            }
+        });
+        editorChromeHost.addView(propsPanel, new FrameLayout.LayoutParams(
+                Ui.dpi(340f), Ui.dpi(260f), Gravity.BOTTOM | Gravity.END));
+        editorChromeHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob)
+                -> updatePropsPanelSize());
+
+        rootFrame.addView(editorChromeHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void addToolbarButton(LauncherButton button) {
+    private void addTopButton(LinearLayout row, FlatButton button) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         lp.setMarginStart(Ui.dpi(3f));
         lp.setMarginEnd(Ui.dpi(3f));
-        editorToolbar.addView(button, lp);
+        row.addView(button, lp);
     }
 
-    private void updateEditorButtons() {
-        if (layoutEditor == null)
+    private void updatePropsPanelSize() {
+        if (editorChromeHost == null || propsPanel == null)
             return;
-        if (undoButton != null)
-            undoButton.setEnabled(layoutEditor.canUndo());
-        if (redoButton != null)
-            redoButton.setEnabled(layoutEditor.canRedo());
+        int w = editorChromeHost.getWidth();
+        int h = editorChromeHost.getHeight();
+        if (w <= 0 || h <= 0)
+            return;
+        int headerH = Ui.dpi(44f) + Ui.dpi(6f) + Ui.dpi(34f);
+        int availW = w - editorChromeHost.getPaddingLeft() - editorChromeHost.getPaddingRight();
+        int availH = h - editorChromeHost.getPaddingTop() - editorChromeHost.getPaddingBottom()
+                - headerH - Ui.dpi(8f);
+        int panelW = Math.max(Ui.dpi(250f), Math.min(Ui.dpi(360f), Math.round(availW * 0.44f)));
+        int panelH = Math.max(Ui.dpi(180f), availH);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                panelW, panelH, Gravity.BOTTOM | Gravity.END);
+        propsPanel.setLayoutParams(lp);
+    }
+
+    private void updateEditorChrome() {
+        if (layoutEditor == null || editorChromeHost == null)
+            return;
+        undoButton.setEnabled(layoutEditor.canUndo());
+        redoButton.setEnabled(layoutEditor.canRedo());
+        propsButton.setEnabled(layoutEditor.hasSelection());
+        for (int i = 0; i < chipButtons.size(); i++)
+            chipButtons.get(i).setActive(
+                    TouchLayout.SITUATION_BITS[i] == layoutEditor.previewSituation());
+        if (propsOpen) {
+            if (!layoutEditor.hasSelection()) {
+                closePropsPanel();
+            } else {
+                String key = layoutEditor.isJoystickSelected()
+                        ? "joystick" : layoutEditor.selectedButton().id;
+                if (!key.equals(panelBoundKey) || propsPanel.getVisibility() != View.VISIBLE) {
+                    panelBoundKey = key;
+                    if (layoutEditor.isJoystickSelected()) {
+                        propsPanel.setJoystickSize(layoutEditor.layout().joystick().size);
+                        propsPanel.setJoystickOpacity(layoutEditor.layout().joystick().opacity);
+                        propsPanel.bind(null, true);
+                    } else {
+                        propsPanel.bind(layoutEditor.selectedButton(), false);
+                    }
+                    propsPanel.setVisibility(View.VISIBLE);
+                    updatePropsPanelSize();
+                } else if (layoutEditor.isJoystickSelected()) {
+                    propsPanel.setJoystickSize(layoutEditor.layout().joystick().size);
+                    propsPanel.setJoystickOpacity(layoutEditor.layout().joystick().opacity);
+                    propsPanel.invalidate();
+                } else {
+                    propsPanel.invalidate();
+                }
+            }
+        } else if (propsPanel != null) {
+            propsPanel.setVisibility(View.GONE);
+        }
+        propsButton.setActive(propsOpen);
+    }
+
+    private void toggleProps() {
+        if (layoutEditor == null || !layoutEditor.hasSelection())
+            return;
+        propsOpen = !propsOpen;
+        if (propsOpen) {
+            panelBoundKey = null;
+            propsPanel.setVisibility(View.VISIBLE);
+        } else {
+            closePropsPanel();
+        }
+        updateEditorChrome();
+    }
+
+    private void closePropsPanel() {
+        propsOpen = false;
+        panelBoundKey = null;
+        if (propsPanel != null) {
+            propsPanel.finishNameEdit();
+            propsPanel.setVisibility(View.GONE);
+        }
         if (propsButton != null)
-            propsButton.setEnabled(layoutEditor.hasSelection());
+            propsButton.setActive(false);
     }
 
     private void saveLayoutAndClose() {
         if (layoutEditor == null)
             return;
         layoutEditor.layout().save(prefs);
+        layoutEditor.markSaved();
         closeLayoutEditor();
         toast("Touch layout saved");
+    }
+
+    private void requestLeaveEditor() {
+        if (layoutEditor == null)
+            return;
+        if (!layoutEditor.isDirty()) {
+            closeLayoutEditor();
+            return;
+        }
+        showEditorDialog("Leave without saving?",
+                "Your changes to the layout are not saved.",
+                new String[]{"Keep editing", "Discard", "Save"},
+                new int[]{FlatButton.STYLE_GREY, FlatButton.STYLE_RED, FlatButton.STYLE_GREEN},
+                new Runnable[]{
+                        this::dismissEditorDialog,
+                        () -> {
+                            dismissEditorDialog();
+                            closeLayoutEditor();
+                        },
+                        () -> {
+                            dismissEditorDialog();
+                            saveLayoutAndClose();
+                        }
+                });
+    }
+
+    private void confirmRestoreDefault() {
+        if (layoutEditor == null)
+            return;
+        showEditorDialog("Restore default layout?",
+                "Every button is replaced by the default keyboard and mouse layout. You can Undo this.",
+                new String[]{"Cancel", "Restore"},
+                new int[]{FlatButton.STYLE_GREY, FlatButton.STYLE_GREEN},
+                new Runnable[]{
+                        this::dismissEditorDialog,
+                        () -> {
+                            dismissEditorDialog();
+                            if (layoutEditor != null) {
+                                closePropsPanel();
+                                layoutEditor.restoreDefault();
+                                updateEditorChrome();
+                            }
+                        }
+                });
+    }
+
+    private void showEditorDialog(String title, String message, String[] labels, int[] styles,
+                                  Runnable[] actions) {
+        dismissEditorDialog();
+        editorDialog = new EditorDialogView(this, title, message, labels, styles, actions);
+        rootFrame.addView(editorDialog, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (toast != null)
+            toast.bringToFront();
+    }
+
+    private void dismissEditorDialog() {
+        if (editorDialog != null) {
+            EditorDialogView dialog = editorDialog;
+            editorDialog = null;
+            dialog.close();
+        }
     }
 
     private void closeLayoutEditor() {
         if (layoutEditor == null)
             return;
-        if (editorToolbarHost != null)
-            rootFrame.removeView(editorToolbarHost);
+        dismissEditorDialog();
+        closeAddScreen();
+        if (propsPanel != null)
+            propsPanel.finishNameEdit();
+        if (editorChromeHost != null)
+            rootFrame.removeView(editorChromeHost);
         rootFrame.removeView(layoutEditor);
         layoutEditor = null;
-        editorToolbarHost = null;
-        editorToolbar = null;
+        editorChromeHost = null;
+        propsPanel = null;
+        propsOpen = false;
+        panelBoundKey = null;
         undoButton = null;
         redoButton = null;
         propsButton = null;
+        addButton = null;
+        saveButton = null;
+        restoreButton = null;
+        chipButtons.clear();
         if (toast != null)
             toast.bringToFront();
     }
 
-    private void showAddDialog() {
-        if (layoutEditor == null)
+    private void showAddScreen() {
+        if (layoutEditor == null || addView != null)
             return;
-        final List<String> ids = new ArrayList<String>();
-        final List<String> labels = new ArrayList<String>();
-        for (String id : TouchLayoutEditorView.ALL_IDS) {
-            if (layoutEditor.layout().find(id) != null)
-                continue;
-            TouchLayout.Item item = TouchLayout.defaultItem(id);
-            if (item == null)
-                continue;
-            ids.add(id);
-            labels.add(item.isStick() ? "Joystick" : item.label);
-        }
-        if (ids.isEmpty()) {
-            toast("Every control is already on the layout");
-            return;
-        }
-        final LauncherDialog dialog = new LauncherDialog(this).setTitle("Add control");
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < ids.size(); i++) {
-            final int index = i;
-            OptionRow row = new OptionRow(this, labels.get(i));
-            row.setShowDivider(i < ids.size() - 1);
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (layoutEditor != null && layoutEditor.addItem(ids.get(index)))
-                    updateEditorButtons();
-            });
-            list.addView(row, matchWrap());
-        }
-        dialog.setContentView(list);
-        dialog.addAction("Cancel", LauncherButton.STYLE_GHOST, null);
-        showDialog(dialog);
+        if (propsPanel != null)
+            propsPanel.finishNameEdit();
+        final KeyAddView view = new KeyAddView(this);
+        addView = view;
+        view.setSafeInsets(insetLeft, insetTop, insetRight, insetBottom);
+        view.setListener(new KeyAddView.Listener() {
+            @Override
+            public void onPick(KeyCatalog.KeyCap cap) {
+                if (layoutEditor != null)
+                    layoutEditor.addButton(KeyCatalog.newButton(cap));
+                closeAddScreen();
+                updateEditorChrome();
+            }
+
+            @Override
+            public void onClose() {
+                closeAddScreen();
+            }
+        });
+        rootFrame.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (toast != null)
+            toast.bringToFront();
     }
 
-    private void showPropsDialog() {
-        if (layoutEditor == null)
-            return;
-        final TouchLayout.Item item = layoutEditor.selectedItem();
-        if (item == null) {
-            toast("Select a control first");
-            return;
+    private void closeAddScreen() {
+        if (addView != null) {
+            KeyAddView view = addView;
+            addView = null;
+            rootFrame.removeView(view);
         }
-        final boolean stick = item.isStick();
-        final int[] opacity = {Math.round(item.opacity * 100f)};
-        final int[] width = {Math.round(item.w * 100f)};
-        final int[] height = {Math.round(item.h * 100f)};
-        final boolean[] visible = {item.visible};
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-
-        SliderView opacitySlider = new SliderView(this, "Opacity", "", 10, 100,
-                opacity[0], 1, "%");
-        opacitySlider.setOnValueChangedListener((view, value) -> opacity[0] = value);
-        content.addView(opacitySlider, matchWrap());
-
-        SliderView widthSlider = new SliderView(this, stick ? "Size" : "Width", "",
-                4, 60, width[0], 1, "%");
-        widthSlider.setOnValueChangedListener((view, value) -> width[0] = value);
-        content.addView(widthSlider, matchWrap());
-
-        if (!stick) {
-            SliderView heightSlider = new SliderView(this, "Height", "", 4, 60,
-                    height[0], 1, "%");
-            heightSlider.setOnValueChangedListener((view, value) -> height[0] = value);
-            content.addView(heightSlider, matchWrap());
-        }
-
-        ToggleRow visibleRow = new ToggleRow(this, "Visible", "", item.visible);
-        visibleRow.setOnCheckedChangeListener((row, checked) -> visible[0] = checked);
-        content.addView(visibleRow, matchWrap());
-
-        LauncherDialog dialog = new LauncherDialog(this)
-                .setTitle(item.label)
-                .setContentView(content)
-                .addAction("Remove", LauncherButton.STYLE_DESTRUCTIVE, () -> {
-                    if (layoutEditor != null) {
-                        layoutEditor.removeSelected();
-                        updateEditorButtons();
-                    }
-                })
-                .addAction("Cancel", LauncherButton.STYLE_GHOST, null)
-                .addAction("Apply", LauncherButton.STYLE_PRIMARY, () -> {
-                    if (layoutEditor != null) {
-                        int w = width[0];
-                        int h = stick ? w : height[0];
-                        layoutEditor.updateSelected(opacity[0], w, h, visible[0]);
-                        updateEditorButtons();
-                    }
-                });
-        showDialog(dialog);
     }
 
     // ---- game files and access -------------------------------------------
@@ -1481,6 +1723,7 @@ public class GateActivity extends Activity {
                 .putString(LauncherSettings.KEY_RENDERER, LauncherSettings.RENDERER)
                 .putBoolean(LauncherSettings.KEY_FPS, fpsCounter)
                 .putBoolean(LauncherSettings.KEY_CONTROLS, showControls)
+                .putBoolean(LauncherSettings.KEY_JOYSTICK, joystickEnabled)
                 .putBoolean(LauncherSettings.KEY_AUDIO, audio)
                 .putInt(LauncherSettings.KEY_LOOK_SENSITIVITY, lookSensitivity)
                 .putBoolean(LauncherSettings.KEY_LOOK_INVERT_X, invertX)

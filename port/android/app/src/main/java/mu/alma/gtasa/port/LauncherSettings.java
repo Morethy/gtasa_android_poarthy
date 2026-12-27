@@ -11,7 +11,8 @@ final class LauncherSettings {
     static final String KEY_CONTROLS = "show_controls";
     static final String KEY_FPS = "fps_counter";
     static final String KEY_AUDIO = "audio";
-    static final String KEY_TOUCH_LAYOUT = "touch_layout_v2";
+    static final String KEY_TOUCH_LAYOUT = "touch_layout_v3";
+    static final String KEY_JOYSTICK = "joystick";
     static final String KEY_LOOK_SENSITIVITY = "look_sensitivity";
     static final String KEY_LOOK_INVERT_X = "look_invert_x";
     static final String KEY_LOOK_INVERT_Y = "look_invert_y";

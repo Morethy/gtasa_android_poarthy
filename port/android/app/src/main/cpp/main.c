@@ -30,7 +30,7 @@
 /* Bumped with build.gradle's versionName: the launcher shows the same string, so a
  * report can tell a new build from an old one at a glance. */
 #ifndef PORT_VERSION
-#define PORT_VERSION "26.1.5-touch"
+#define PORT_VERSION "26.1.7"
 #endif
 
 /* The folder the player copies the PC game into (GateActivity checks it too). */
@@ -42,11 +42,14 @@ extern int gtasa_main(int argc, char **argv);
 extern void PortCrashSetVersion(const char *version);
 extern void PortCrashPrepare(const char *logPath);
 
-/* The touch overlay's virtual game controller (platform/window_sdl2.cpp). The pad is
- * attached when the window starts; these two calls move its sticks and press its
- * buttons, so the game runs in its console mode without a physical controller. */
+/* The overlay's optional joystick (platform/window_sdl2.cpp): the virtual pad's left
+ * stick, so movement stays analog without a physical controller. */
 extern void PortVirtualPadAxis(int axis, int value);
-extern void PortVirtualPadButton(int button, int down);
+
+/* The overlay's mouse buttons and wheel (platform/window_sdl2.cpp): merged into the
+ * port's mouse reading for the game. */
+extern void PortMouseButton(int button, int down);
+extern void PortMouseWheel(int delta);
 
 /* The activity's pause and resume (platform/osw_linux.cpp): the render thread lets go
  * of the GL context before Android destroys the surface, and takes it back on return. */
@@ -54,6 +57,10 @@ extern void PortAndroidActivityPaused(int paused);
 
 /* The frame rate the game drew in the last second (platform/osw_linux.cpp). */
 extern int PortFrameRate(void);
+
+/* The game's frame counter (platform/osw_linux.cpp): the overlay holds a quick tap
+ * down until at least one frame has passed. */
+extern unsigned long long PortGameFrameCount(void);
 
 /* Mission retry/skip (platform/mission_tools.cpp). The failure dialog calls these. */
 extern void PortMissionRetry(void);
@@ -103,12 +110,26 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(J
     PortVirtualPadAxis((int)axis, (int)value);
 }
 
-JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadButton(JNIEnv *env, jclass clazz, jint button,
-                                                                                 jboolean down)
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativeMouseButton(JNIEnv *env, jclass clazz, jint button,
+                                                                                   jboolean down)
 {
     (void)env;
     (void)clazz;
-    PortVirtualPadButton((int)button, down ? 1 : 0);
+    PortMouseButton((int)button, down ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativeMouseWheel(JNIEnv *env, jclass clazz, jint delta)
+{
+    (void)env;
+    (void)clazz;
+    PortMouseWheel((int)delta);
+}
+
+JNIEXPORT jlong JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativeFrameCount(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    return (jlong)PortGameFrameCount();
 }
 
 /* ---- the game's stdout/stderr into logcat and a file --------------------- */

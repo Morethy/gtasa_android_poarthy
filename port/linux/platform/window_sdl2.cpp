@@ -57,6 +57,11 @@ SDL_MetalView metalView;
 SDL_GLContext context;
 bool windowFullScreen;
 int wheelSinceRead;
+// The overlay's mouse buttons and wheel (PortMouseButton, PortMouseWheel): the UI
+// thread writes them, the game thread merges them into PortWindowGetMouseState.
+pthread_mutex_t overlayMouseLock = PTHREAD_MUTEX_INITIALIZER;
+unsigned char overlayMouseButtons[5];
+int overlayMouseWheel;
 int gameWidth, gameHeight;  // the video mode's, which the renderer scales to the window
 
 // the event pumps (#4742): the thread SDL's video was initialised on, the only one that may read the window system's
@@ -290,7 +295,6 @@ void StartTestPads()
 // plugged in, and the right stick turns the camera as on a PlayStation.
 static SDL_Joystick *touchPad;
 static bool touchPadStickLogged;
-static bool touchPadButtonLogged;
 
 // SDL controller axis and button numbers, as SDL_GameControllerAxis and SDL_GameControllerButton have them
 extern "C" void PortVirtualPadAttach()
@@ -327,32 +331,6 @@ extern "C" void PortVirtualPadAxis(int axis, int value)
         }
         SDL_JoystickSetVirtualAxis(touchPad, axis, (Sint16)value);
     }
-}
-
-extern "C" void PortVirtualPadButton(int button, int down)
-{
-    if (touchPad && button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX) {
-        // The game reads DirectInput button numbers: JOYBUTTON_ONE is rgbButtons[0], and
-        // JOYBUTTON_THIRTEEN to SIXTEEN (rgbButtons 12-15) are the D-pad's up, right, down
-        // and left. SDL's controller constants number the D-pad one lower (11-14), so the
-        // overlay's right (yes) and left (no) would land on the wrong buttons (13 is yes,
-        // 15 is no). Move only the D-pad: the face buttons keep the mapping this build
-        // has always had.
-        int diButton = button;
-        if (button >= SDL_CONTROLLER_BUTTON_DPAD_UP && button <= SDL_CONTROLLER_BUTTON_DPAD_LEFT)
-            diButton = button + 1;
-        if (!touchPadButtonLogged && down) {
-            touchPadButtonLogged = true;
-            fprintf(stderr, "touch pad: first button press (button %d)\n", diButton);
-        }
-        SDL_JoystickSetVirtualButton(touchPad, diButton, down ? 1 : 0);
-    }
-}
-
-extern "C" void PortVirtualPadHat(int value)
-{
-    if (touchPad)
-        SDL_JoystickSetVirtualHat(touchPad, 0, (Uint8)value);
 }
 
 pthread_mutex_t screenshotLock = PTHREAD_MUTEX_INITIALIZER;
@@ -1168,7 +1146,13 @@ void PortWindowSetRelativeMouse(bool relative)
 void PortWindowGetMouseState(PortMouseState *state)
 {
     Uint32 buttons = SDL_GetRelativeMouseState(&state->dx, &state->dy);
-    state->wheel = wheelSinceRead;
+    unsigned char overlay[5];
+    pthread_mutex_lock(&overlayMouseLock);
+    memcpy(overlay, overlayMouseButtons, sizeof(overlay));
+    int overlayWheel = overlayMouseWheel;
+    overlayMouseWheel = 0;
+    pthread_mutex_unlock(&overlayMouseLock);
+    state->wheel = wheelSinceRead + overlayWheel;
     wheelSinceRead = 0;
     memset(state->buttons, 0, sizeof(state->buttons));
     // DirectInput's order: left, right, middle, then the two X buttons
@@ -1177,6 +1161,26 @@ void PortWindowGetMouseState(PortMouseState *state)
     state->buttons[2] = (buttons & SDL_BUTTON_MMASK) ? 0x80 : 0;
     state->buttons[3] = (buttons & SDL_BUTTON_X1MASK) ? 0x80 : 0;
     state->buttons[4] = (buttons & SDL_BUTTON_X2MASK) ? 0x80 : 0;
+    for (int i = 0; i < 5; i++)
+        state->buttons[i] |= overlay[i];
+}
+
+// The overlay's mouse buttons (0 left, 1 right, 2 middle, DirectInput's order) and
+// wheel (a notch is 120). Called from the UI thread through JNI.
+extern "C" void PortMouseButton(int button, int down)
+{
+    if (button < 0 || button >= 5)
+        return;
+    pthread_mutex_lock(&overlayMouseLock);
+    overlayMouseButtons[button] = down ? 0x80 : 0;
+    pthread_mutex_unlock(&overlayMouseLock);
+}
+
+extern "C" void PortMouseWheel(int delta)
+{
+    pthread_mutex_lock(&overlayMouseLock);
+    overlayMouseWheel += delta;
+    pthread_mutex_unlock(&overlayMouseLock);
 }
 
 int PortPadEnumerate()
