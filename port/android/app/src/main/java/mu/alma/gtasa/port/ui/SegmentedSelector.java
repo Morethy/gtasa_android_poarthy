@@ -57,7 +57,6 @@ public final class SegmentedSelector extends LinearLayout {
     private static final class SegmentButton extends PressView {
         private final Paint textPaint = Ui.textPaint(11f, Ui.TEXT_TAB_INACTIVE, Ui.SANS_BOLD);
         private final Paint fillPaint = Ui.fillPaint(Ui.TAB_INACTIVE);
-        private final Paint strokePaint = Ui.strokePaint(1f, Ui.BORDER_SUBTLE);
         private final String label;
         private final float textWidth;
         private final float radius;
@@ -117,7 +116,6 @@ public final class SegmentedSelector extends LinearLayout {
                 else
                     fillPaint.setColor(Ui.TAB_INACTIVE);
                 canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
-                canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, radius, radius, strokePaint);
                 textPaint.setColor(Ui.TEXT_TAB_INACTIVE);
             }
             Ui.drawCentered(canvas, label, w * 0.5f, h * 0.5f, textPaint, 0.05f);

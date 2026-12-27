@@ -350,10 +350,8 @@ final class PropsPanelView extends FrameLayout {
             drawBaselineLeft(canvas, checkNames[i], bx + box + dp(6f), cy, small);
         }
 
-        drawActionButton(canvas, duplicateRect, "Duplicate", Ui.CONTROL_SURFACE, Ui.BORDER_CONTROL,
-                Ui.TEXT_PRIMARY);
-        drawActionButton(canvas, deleteRect, "Delete", Ui.DESTRUCTIVE_SURFACE, Ui.DESTRUCTIVE_BORDER,
-                Ui.DESTRUCTIVE_TEXT);
+        drawActionButton(canvas, duplicateRect, "Duplicate", Ui.BTN_SECONDARY, Ui.BTN_TEXT);
+        drawActionButton(canvas, deleteRect, "Delete", Ui.BTN_DESTRUCTIVE, Ui.BTN_TEXT);
     }
 
     private float buttonSizeValue() {
@@ -414,31 +412,18 @@ final class PropsPanelView extends FrameLayout {
     }
 
     private void drawSegment(Canvas canvas, RectF rect, String label, boolean selected) {
-        fill.setColor(selected ? Ui.TAB_ACTIVE : Ui.INPUT_SURFACE);
+        fill.setColor(selected ? Ui.ACCENT : Ui.BTN_LOW);
         canvas.drawRoundRect(rect, dp(8f), dp(8f), fill);
-        if (!selected) {
-            stroke.setColor(Ui.BORDER_CONTROL);
-            stroke.setStrokeWidth(dp(1f));
-            float inset = dp(0.5f);
-            canvas.drawRoundRect(rect.left + inset, rect.top + inset, rect.right - inset,
-                    rect.bottom - inset, dp(8f), dp(8f), stroke);
-        }
         small.setTextSize(dp(12f));
-        small.setColor(selected ? Ui.TEXT_ON_LIGHT : Ui.TEXT_PRIMARY);
+        small.setColor(selected ? Ui.BTN_TEXT : Ui.BTN_TEXT_LOW);
         small.setTextAlign(Paint.Align.CENTER);
         drawBaselineLeft(canvas, label, rect.centerX(), (rect.top + rect.bottom) * 0.5f, small);
         small.setTextAlign(Paint.Align.LEFT);
     }
 
-    private void drawActionButton(Canvas canvas, RectF rect, String label, int bg, int borderColor,
-                                  int fg) {
+    private void drawActionButton(Canvas canvas, RectF rect, String label, int bg, int fg) {
         fill.setColor(bg);
         canvas.drawRoundRect(rect, dp(8f), dp(8f), fill);
-        stroke.setColor(borderColor);
-        stroke.setStrokeWidth(dp(1f));
-        float inset = dp(0.5f);
-        canvas.drawRoundRect(rect.left + inset, rect.top + inset, rect.right - inset,
-                rect.bottom - inset, dp(8f), dp(8f), stroke);
         text.setTextSize(dp(12.5f));
         text.setColor(fg);
         text.setTextAlign(Paint.Align.CENTER);

@@ -313,13 +313,9 @@ final class KeyAddView extends View {
 
         // close button
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(pressedClose ? Ui.MODIFIER_PRESSED : Ui.MODIFIER);
+        fill.setColor(pressedClose ? Ui.BTN_LOW_PRESSED : Ui.BTN_LOW);
         canvas.drawRoundRect(closeRect, dp(8f), dp(8f), fill);
-        stroke.setColor(Ui.BORDER);
-        stroke.setStrokeWidth(dp(1f));
-        canvas.drawRoundRect(closeRect.left + dp(0.5f), closeRect.top + dp(0.5f),
-                closeRect.right - dp(0.5f), closeRect.bottom - dp(0.5f), dp(8f), dp(8f), stroke);
-        text.setColor(Ui.TEXT_PRIMARY);
+        text.setColor(Ui.BTN_TEXT_LOW);
         text.setTextSize(dp(20f));
         float cx = closeRect.centerX();
         float cy = closeRect.centerY();
@@ -355,17 +351,11 @@ final class KeyAddView extends View {
         if (selected) {
             fill.setColor(Ui.ACCENT);
         } else {
-            fill.setColor(pressedNow ? Ui.MODIFIER_PRESSED : Ui.MODIFIER);
+            fill.setColor(pressedNow ? Ui.TAB_PRESSED : Ui.TAB_INACTIVE);
         }
         canvas.drawRoundRect(rect, dp(9f), dp(9f), fill);
-        if (!selected) {
-            stroke.setColor(Ui.BORDER);
-            stroke.setStrokeWidth(dp(1f));
-            canvas.drawRoundRect(rect.left + dp(0.5f), rect.top + dp(0.5f),
-                    rect.right - dp(0.5f), rect.bottom - dp(0.5f), dp(9f), dp(9f), stroke);
-        }
         text.setTextSize(dp(14f));
-        text.setColor(selected ? Ui.TEXT_ON_LIGHT : Ui.TEXT_TAB_INACTIVE);
+        text.setColor(selected ? Ui.BTN_TEXT : Ui.TEXT_TAB_INACTIVE);
         Paint.FontMetrics fm = text.getFontMetrics();
         canvas.drawText(label, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) * 0.5f,
                 text);

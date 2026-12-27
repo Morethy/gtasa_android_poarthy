@@ -3,6 +3,7 @@ package mu.alma.gtasa.port.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -13,9 +14,8 @@ public final class LauncherButton extends PressView {
     public static final int STYLE_GHOST = 2;
     public static final int STYLE_DESTRUCTIVE = 3;
 
-    private final Paint fillPaint = Ui.fillPaint(Ui.ACCENT);
-    private final Paint strokePaint = Ui.strokePaint(1f, Ui.BORDER_SUBTLE);
-    private final Paint textPaint = Ui.textPaint(14f, Ui.TEXT_PRIMARY, Ui.SANS_SEMIBOLD);
+    private final Paint fillPaint = Ui.fillPaint(Ui.BTN_PRIMARY);
+    private final Paint textPaint = Ui.textPaint(14f, Ui.BTN_TEXT, Ui.SANS_SEMIBOLD);
     private final float radius;
     private final float padH;
     private String label = "";
@@ -80,44 +80,39 @@ public final class LauncherButton extends PressView {
         boolean destructive = style == STYLE_DESTRUCTIVE;
         boolean ghost = style == STYLE_GHOST;
         int fill;
-        int border;
         int fg;
+        Typeface face = Ui.SANS_SEMIBOLD;
         if (!enabled) {
-            fill = Ui.DISABLED_SURFACE;
-            border = Ui.DISABLED_BORDER;
-            fg = Ui.DISABLED_TEXT;
+            fill = Ui.BTN_DISABLED;
+            fg = Ui.BTN_DISABLED_TEXT;
+            face = Ui.SANS_MEDIUM;
         } else if (primary) {
-            fill = isPressed() ? Ui.ACCENT_PRESSED : Ui.ACCENT;
-            border = 0;
-            fg = Ui.TEXT_ON_LIGHT;
+            fill = isPressed() ? Ui.BTN_PRIMARY_PRESSED : Ui.BTN_PRIMARY;
+            fg = Ui.BTN_TEXT;
+            face = Ui.SANS_BOLD;
         } else if (destructive) {
-            fill = isPressed() ? 0x33E8645A : Ui.DESTRUCTIVE_SURFACE;
-            border = Ui.DESTRUCTIVE_BORDER;
-            fg = Ui.DESTRUCTIVE_TEXT;
+            fill = isPressed() ? Ui.BTN_DESTRUCTIVE_PRESSED : Ui.BTN_DESTRUCTIVE;
+            fg = Ui.BTN_TEXT;
+            face = Ui.SANS_BOLD;
         } else if (ghost) {
-            fill = 0x00000000;
-            border = Ui.BORDER_SUBTLE;
-            fg = Ui.TEXT_SECONDARY;
+            fill = isPressed() ? Ui.BTN_LOW_PRESSED : Ui.BTN_LOW;
+            fg = Ui.BTN_TEXT_LOW;
+            face = Ui.SANS_MEDIUM;
         } else {
-            fill = isPressed() ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE;
-            border = Ui.BORDER_CONTROL;
-            fg = Ui.TEXT_PRIMARY;
+            fill = isPressed() ? Ui.BTN_SECONDARY_PRESSED : Ui.BTN_SECONDARY;
+            fg = Ui.BTN_TEXT;
         }
         fillPaint.setColor(fill);
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
-        if (border != 0) {
-            strokePaint.setColor(border);
-            canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, radius, radius, strokePaint);
-        }
 
+        textPaint.setTypeface(face);
         textPaint.setColor(fg);
         float textWidth = Ui.measureSpaced(textPaint, drawnLabel, 0.005f);
         float startX = (w - textWidth) * 0.5f;
         float cy = h * 0.5f;
         Ui.drawSpaced(canvas, drawnLabel, startX, Ui.baselineForCenter(cy, textPaint), textPaint,
                 0.005f);
-        boolean overlay = enabled && !primary && !destructive;
-        drawState(canvas, 8f, 8f, overlay);
+        drawState(canvas, 8f, 8f, false);
     }
 
     @Override

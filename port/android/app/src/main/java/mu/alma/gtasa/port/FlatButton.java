@@ -18,7 +18,6 @@ final class FlatButton extends View {
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private String label = "";
@@ -33,8 +32,6 @@ final class FlatButton extends View {
         density = context.getResources().getDisplayMetrics().density;
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setTypeface(Ui.SANS_SEMIBOLD);
-        border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(dp(1f));
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(dp(2f));
         ring.setColor(Ui.LINK);
@@ -84,47 +81,42 @@ final class FlatButton extends View {
         float h = getHeight();
         float radius = pill ? h * 0.5f : dp(9f);
         int bg;
-        int borderColor = 0;
         int fg;
+        boolean strong = style == STYLE_GREEN;
         if (!isEnabled()) {
-            bg = Ui.DISABLED_SURFACE;
-            borderColor = Ui.DISABLED_BORDER;
-            fg = Ui.DISABLED_TEXT;
+            bg = Ui.BTN_DISABLED;
+            fg = Ui.BTN_DISABLED_TEXT;
         } else if (style == STYLE_GREEN) {
-            bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
-            fg = Ui.TEXT_ON_LIGHT;
+            bg = pressed ? Ui.BTN_PRIMARY_PRESSED : Ui.BTN_PRIMARY;
+            fg = Ui.BTN_TEXT;
         } else if (style == STYLE_RED) {
-            bg = pressed ? 0x33E8645A : Ui.DESTRUCTIVE_SURFACE;
-            borderColor = Ui.DESTRUCTIVE_BORDER;
-            fg = Ui.DESTRUCTIVE_TEXT;
+            bg = pressed ? Ui.BTN_DESTRUCTIVE_PRESSED : Ui.BTN_DESTRUCTIVE;
+            fg = Ui.BTN_TEXT;
+            strong = true;
         } else if (style == STYLE_DARK) {
             if (active) {
-                bg = pressed ? Ui.CONTROL_SURFACE_ACTIVE_PRESSED : Ui.TAB_ACTIVE;
-                fg = Ui.TEXT_ON_LIGHT;
+                bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
+                fg = Ui.BTN_TEXT;
+                strong = true;
             } else {
-                bg = pressed ? Ui.TAB_PRESSED : Ui.TAB_INACTIVE;
-                borderColor = Ui.BORDER_CONTROL;
-                fg = Ui.TEXT_TAB_INACTIVE;
+                bg = pressed ? Ui.BTN_LOW_PRESSED : Ui.BTN_LOW;
+                fg = Ui.BTN_TEXT_LOW;
             }
         } else {
             if (active) {
-                bg = Ui.TAB_ACTIVE;
-                fg = Ui.TEXT_ON_LIGHT;
+                bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
+                fg = Ui.BTN_TEXT;
+                strong = true;
             } else {
-                bg = pressed ? Ui.CONTROL_SURFACE_PRESSED : Ui.CONTROL_SURFACE;
-                borderColor = Ui.BORDER_CONTROL;
-                fg = Ui.TEXT_PRIMARY;
+                bg = pressed ? Ui.BTN_SECONDARY_PRESSED : Ui.BTN_SECONDARY;
+                fg = Ui.BTN_TEXT;
             }
         }
         fill.setStyle(Paint.Style.FILL);
         fill.setColor(bg);
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fill);
-        if (borderColor != 0) {
-            border.setColor(borderColor);
-            float inset = border.getStrokeWidth() * 0.5f;
-            canvas.drawRoundRect(inset, inset, w - inset, h - inset, radius, radius, border);
-        }
 
+        textPaint.setTypeface(strong ? Ui.SANS_BOLD : Ui.SANS_SEMIBOLD);
         float pad = dp(6f);
         float size = Math.min(dp(15f), h * 0.40f);
         textPaint.setTextSize(size);

@@ -16,7 +16,6 @@ final class TouchRenderer {
     static final int KEY_FILL_PRESSED = 0xFF3A3346;
     static final int KEY_DARK = 0xFF261F2C;
     static final int KEY_DARK_PRESSED = 0xFF332B3A;
-    static final int KEY_BORDER = 0xFF3D3A50;
     static final int KEY_TEXT = 0xFFFFFFFF;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -61,14 +60,6 @@ final class TouchRenderer {
         fill.setColor(Color.argb((int) (255f * opacity), Color.red(color), Color.green(color),
                 Color.blue(color)));
         canvas.drawRoundRect(bounds, radius, radius, fill);
-        float borderWidth = Math.max(1.5f, min * 0.02f);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(borderWidth);
-        stroke.setColor(Color.argb((int) (255f * opacity), Color.red(KEY_BORDER),
-                Color.green(KEY_BORDER), Color.blue(KEY_BORDER)));
-        float inset = borderWidth * 0.5f;
-        canvas.drawRoundRect(new RectF(bounds.left + inset, bounds.top + inset,
-                bounds.right - inset, bounds.bottom - inset), radius, radius, stroke);
 
         int icon = arrowIconFor(b);
         if (icon != KeyCatalog.ICON_NONE) {

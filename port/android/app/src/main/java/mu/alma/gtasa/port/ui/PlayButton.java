@@ -13,9 +13,8 @@ import android.view.animation.LinearInterpolator;
 
 /** Pinned primary CTA with ready, pressed, disabled and launching states. */
 public final class PlayButton extends PressView {
-    private final Paint fillPaint = Ui.fillPaint(Ui.ACCENT);
-    private final Paint strokePaint = Ui.strokePaint(1f, Ui.DISABLED_BORDER);
-    private final Paint textPaint = Ui.textPaint(22f, Ui.TEXT_ON_LIGHT, Ui.SANS_BOLD);
+    private final Paint fillPaint = Ui.fillPaint(Ui.BTN_PRIMARY);
+    private final Paint textPaint = Ui.textPaint(22f, Ui.BTN_TEXT, Ui.SANS_BOLD);
     private final Paint spinnerPaint = Ui.strokePaint(2.2f, Ui.TEXT_ON_LIGHT);
     private final RectF spinnerRect = new RectF();
     private final float radius;
@@ -117,18 +116,14 @@ public final class PlayButton extends PressView {
         int fill;
         int fg;
         if (!enabled) {
-            fill = Ui.DISABLED_SURFACE;
-            fg = Ui.DISABLED_TEXT;
+            fill = Ui.BTN_DISABLED;
+            fg = Ui.BTN_DISABLED_TEXT;
         } else {
-            fill = isPressed() ? Ui.ACCENT_PRESSED : Ui.ACCENT;
-            fg = Ui.TEXT_ON_LIGHT;
+            fill = isPressed() ? Ui.BTN_PRIMARY_PRESSED : Ui.BTN_PRIMARY;
+            fg = Ui.BTN_TEXT;
         }
         fillPaint.setColor(fill);
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
-        if (!enabled) {
-            strokePaint.setColor(Ui.DISABLED_BORDER);
-            canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, radius, radius, strokePaint);
-        }
 
         textPaint.setColor(fg);
         textPaint.setTypeface(Ui.SANS_BOLD);
