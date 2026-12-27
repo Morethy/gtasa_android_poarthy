@@ -99,33 +99,28 @@ final class TouchRenderer {
         float cy = bounds.centerY();
         float reach = min * 0.25f;
         float head = min * 0.16f;
-        float half = min * 0.065f;
+        float half = min * 0.055f;
+        float headHalf = min * 0.125f;
         float dx = icon == KeyCatalog.ICON_LEFT ? -1f : (icon == KeyCatalog.ICON_RIGHT ? 1f : 0f);
         float dy = icon == KeyCatalog.ICON_UP ? -1f : (icon == KeyCatalog.ICON_DOWN ? 1f : 0f);
-        glyph.setColor(Color.argb((int) (255f * opacity), 255, 255, 255));
-        // shaft
-        float sx = cx - dx * reach;
-        float sy = cy - dy * reach;
-        float tx = cx + dx * reach * 0.72f;
-        float ty = cy + dy * reach * 0.72f;
-        glyph.setStrokeCap(Paint.Cap.ROUND);
-        glyph.setStrokeWidth(min * 0.11f);
-        glyph.setStyle(Paint.Style.STROKE);
-        canvas.drawLine(sx, sy, tx, ty, glyph);
-        // head
-        glyph.setStyle(Paint.Style.FILL);
-        path.reset();
+        float px = dy;
+        float py = dx;
         float tipX = cx + dx * reach;
         float tipY = cy + dy * reach;
-        if (dx != 0) {
-            path.moveTo(tipX, tipY);
-            path.lineTo(tipX - dx * head, tipY - head * 0.78f);
-            path.lineTo(tipX - dx * head, tipY + head * 0.78f);
-        } else {
-            path.moveTo(tipX, tipY);
-            path.lineTo(tipX - head * 0.78f, tipY - dy * head);
-            path.lineTo(tipX + head * 0.78f, tipY - dy * head);
-        }
+        float baseX = tipX - dx * head;
+        float baseY = tipY - dy * head;
+        float tailX = cx - dx * reach;
+        float tailY = cy - dy * reach;
+        glyph.setColor(Color.argb((int) (255f * opacity), 255, 255, 255));
+        glyph.setStyle(Paint.Style.FILL);
+        path.reset();
+        path.moveTo(tailX + px * half, tailY + py * half);
+        path.lineTo(baseX + px * half, baseY + py * half);
+        path.lineTo(baseX + px * headHalf, baseY + py * headHalf);
+        path.lineTo(tipX, tipY);
+        path.lineTo(baseX - px * headHalf, baseY - py * headHalf);
+        path.lineTo(baseX - px * half, baseY - py * half);
+        path.lineTo(tailX - px * half, tailY - py * half);
         path.close();
         canvas.drawPath(path, glyph);
     }

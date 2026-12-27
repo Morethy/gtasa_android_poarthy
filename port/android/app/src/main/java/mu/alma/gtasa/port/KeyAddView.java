@@ -28,7 +28,7 @@ final class KeyAddView extends View {
     private static final class Entry {
         final RectF rect = new RectF();
         final KeyCatalog.KeyCap cap;
-        final int kind; // 0 key, 1 tab, 2 close, 3 mouse body (no action)
+        final int kind; // 0 key, 1 tab, 2 close
 
         Entry(KeyCatalog.KeyCap cap, int kind) {
             this.cap = cap;
@@ -198,13 +198,9 @@ final class KeyAddView extends View {
                 mmb, 0);
         addEntry(new RectF(cx0, btnTop + (third + dp(4f)) * 2f, cx1,
                 btnTop + btnH), down, 0);
-        // the mouse body under the buttons
-        mouseBody.set(panel.left + pad + dp(4f), btnTop + btnH + dp(14f),
-                panel.right - pad - dp(4f), panel.bottom - pad);
     }
 
     private final RectF mousePanel = new RectF();
-    private final RectF mouseBody = new RectF();
     private final RectF navCluster = new RectF();
     private final RectF numpadArea = new RectF();
 
@@ -323,11 +319,6 @@ final class KeyAddView extends View {
             text.setTextSize(dp(14f));
             canvas.drawText("Mouse", mousePanel.centerX(),
                     mousePanel.top + dp(18f), text);
-            fill.setColor(0xFF2A2A2E);
-            canvas.drawRoundRect(mouseBody, dp(24f), dp(24f), fill);
-            stroke.setColor(0xFF3A3A40);
-            stroke.setStrokeWidth(dp(1.5f));
-            canvas.drawRoundRect(mouseBody, dp(24f), dp(24f), stroke);
         } else {
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(TouchRenderer.PANEL_BG);
