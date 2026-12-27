@@ -46,11 +46,11 @@ final class PropsPanelView extends FrameLayout {
             TouchLayout.SIT_ON_FOOT, TouchLayout.SIT_HYDRAULICS, TouchLayout.SIT_MAP,
             TouchLayout.SIT_CONVERSATION
     };
-    private static final int[] COL0_NAMES = {"On foot", "Car with hydraulics", "Map", "Conversation"};
+    private static final String[] COL0_NAMES = {"On foot", "Car with hydraulics", "Map", "Conversation"};
     private static final int[] COL1_BITS = {
             TouchLayout.SIT_DRIVING, TouchLayout.SIT_MENU, TouchLayout.SIT_CUTSCENE
     };
-    private static final int[] COL1_NAMES = {"Driving", "Menu", "Cutscene"};
+    private static final String[] COL1_NAMES = {"Driving", "Menu", "Cutscene"};
 
     private final float density;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);

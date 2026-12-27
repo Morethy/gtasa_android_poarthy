@@ -44,7 +44,7 @@ final class TouchLayoutEditorView extends View {
     private int pointerId = -1;
     private float downX, downY;
     private float startX, startY, startW, startH;
-    private TouchLayout movingButton;
+    private TouchLayout.Button movingButton;
     private TouchLayout gestureBefore;
     private TouchLayout editBefore;
     private final float density;
@@ -87,7 +87,7 @@ final class TouchLayoutEditorView extends View {
         return !redo.isEmpty();
     }
 
-    boolean isDirty() {
+    boolean hasUnsavedChanges() {
         return !layout.toJson().equals(savedJson);
     }
 

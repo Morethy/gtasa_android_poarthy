@@ -104,6 +104,10 @@ final class TouchLayout {
         return buttons;
     }
 
+    void add(Button b) {
+        buttons.add(b);
+    }
+
     Joystick joystick() {
         return joystick;
     }

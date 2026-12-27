@@ -1548,7 +1548,7 @@ public class GateActivity extends Activity {
     private void requestLeaveEditor() {
         if (layoutEditor == null)
             return;
-        if (!layoutEditor.isDirty()) {
+        if (!layoutEditor.hasUnsavedChanges()) {
             closeLayoutEditor();
             return;
         }
