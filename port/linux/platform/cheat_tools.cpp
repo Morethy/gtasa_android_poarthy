@@ -1519,7 +1519,7 @@ extern "C" void PortCheatTick(void)
             }
         }
 
-        CWeapon &weapon = ped->GetWeapon();
+        CWeapon &weapon = *ped->GetWeapon();
         if (s_state.noReload && weapon.m_eState == WEAPONSTATE_RELOADING &&
             weapon.m_eWeaponType < WEAPONTYPE_LAST_WEAPONTYPE && weapon.m_nAmmoTotal > 0)
         {
