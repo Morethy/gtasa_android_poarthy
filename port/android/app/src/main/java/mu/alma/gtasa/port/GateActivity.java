@@ -150,7 +150,6 @@ public class GateActivity extends Activity {
     private ChecklistRow checkUnmodded;
     private ValueRow resolutionRow;
 
-    private int previewUiState = -1;
     private int currentUiState = LauncherSceneView.STATE_NOT_FOUND;
     private boolean searching;
     private boolean autoSearchRunning;
@@ -479,9 +478,7 @@ public class GateActivity extends Activity {
 
     private void updateFilesUi() {
         int state;
-        if (previewUiState >= 0)
-            state = previewUiState;
-        else if (searching)
+        if (searching)
             state = LauncherSceneView.STATE_SEARCHING;
         else if (filesReady && accessGranted)
             state = LauncherSceneView.STATE_READY;
@@ -498,7 +495,7 @@ public class GateActivity extends Activity {
             folderChip.setAction(state == LauncherSceneView.STATE_NOT_FOUND ? "Choose" : "Change");
         }
         if (statusLine != null) {
-            boolean storageAction = previewUiState < 0 && !accessGranted;
+            boolean storageAction = !accessGranted;
             String text;
             if (storageAction)
                 text = "Storage access needed. Tap to grant.";
@@ -524,20 +521,6 @@ public class GateActivity extends Activity {
     private void updatePlayState() {
         if (playButton == null)
             return;
-        if (previewUiState >= 0) {
-            playButton.setLoading(false);
-            if (previewUiState == LauncherSceneView.STATE_SEARCHING) {
-                playButton.setMode(PlayButton.MODE_SEARCHING);
-                playButton.setEnabled(false);
-            } else if (previewUiState == LauncherSceneView.STATE_NOT_FOUND) {
-                playButton.setMode(PlayButton.MODE_FIND);
-                playButton.setEnabled(true);
-            } else {
-                playButton.setMode(PlayButton.MODE_PLAY);
-                playButton.setEnabled(true);
-            }
-            return;
-        }
         if (launching) {
             playButton.setMode(PlayButton.MODE_PLAY);
             playButton.setEnabled(true);
@@ -558,7 +541,7 @@ public class GateActivity extends Activity {
     }
 
     private void onPlayAction() {
-        if (previewUiState >= 0 || launching || searching)
+        if (launching || searching)
             return;
         if (currentUiState == LauncherSceneView.STATE_NOT_FOUND) {
             startAutoSearch(false);
@@ -779,7 +762,7 @@ public class GateActivity extends Activity {
         statusLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         statusLine.setPadding(Ui.dpi(4f), 0, Ui.dpi(4f), 0);
         statusLine.setOnClickListener(v -> {
-            if (previewUiState < 0 && !accessGranted)
+            if (!accessGranted)
                 showStorageDialog();
         });
 
@@ -806,20 +789,6 @@ public class GateActivity extends Activity {
         rightLp.setMarginStart(Ui.dpi(18f));
         row.addView(right, rightLp);
         return row;
-    }
-
-    private void addSelfTestEntry(LinearLayout content) {
-        // The debug source set provides this class; release APKs do not contain it.
-        try {
-            Class<?> cls = Class.forName("mu.alma.gtasa.port.SelfTestEntry");
-            java.lang.reflect.Method method = cls.getMethod("addRowIfAvailable",
-                    Activity.class, LinearLayout.class);
-            method.invoke(null, this, content);
-        } catch (ClassNotFoundException e) {
-            // Release build: no self-test entry.
-        } catch (Throwable ignored) {
-            // A debug helper must never break the Community page.
-        }
     }
 
     private void clearTabFields() {
@@ -1249,7 +1218,6 @@ public class GateActivity extends Activity {
                 "Updates, new builds and support", this::openDiscord);
         addActionRow(content, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
                 "Copy the latest game log to the clipboard", this::copyLog);
-        addSelfTestEntry(content);
     }
 
     private void buildCommunityRight(LinearLayout content) {
