@@ -203,7 +203,7 @@ public final class PlayButton extends PressView {
         int labelColor;
         int circleColor;
         int iconColor;
-        int iconStroke;
+        float iconStroke;
         if (unavailable) {
             labelColor = 0xFF9A9A9A;
             circleColor = 0xFF3A3A3A;
