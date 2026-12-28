@@ -11,11 +11,11 @@ import android.view.KeyEvent;
 /** Draws the keyboard and mouse buttons in the flat grey style of the reference layouts. */
 final class TouchRenderer {
 
-    // Palette from the dark gray concepts.
-    static final int KEY_FILL = 0xFF2D262E;
-    static final int KEY_FILL_PRESSED = 0xFF3A3346;
-    static final int KEY_DARK = 0xFF261F2C;
-    static final int KEY_DARK_PRESSED = 0xFF332B3A;
+    // Neutral dark grays from the launcher theme.
+    static final int KEY_FILL = 0xFF262626;
+    static final int KEY_FILL_PRESSED = 0xFF343434;
+    static final int KEY_DARK = 0xFF1F1F1F;
+    static final int KEY_DARK_PRESSED = 0xFF2D2D2D;
     static final int KEY_TEXT = 0xFFFFFFFF;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -198,14 +198,14 @@ final class TouchRenderer {
         float radius = Math.min(bounds.width(), bounds.height()) * 0.5f;
         int alpha = (int) (255f * Math.max(0f, Math.min(1f, opacity)));
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(Color.argb((int) (alpha * 0.50f), 0x23, 0x20, 0x33));
+        fill.setColor(Color.argb((int) (alpha * 0.50f), 0x22, 0x22, 0x22));
         canvas.drawCircle(cx, cy, radius, fill);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Math.max(2f, radius * 0.075f));
-        stroke.setColor(Color.argb(alpha, pressed ? 0x6C : 0x3D, pressed ? 0x76 : 0x3A,
-                pressed ? 0xB0 : 0x50));
+        stroke.setColor(Color.argb(alpha, pressed ? 0x6F : 0x3B, pressed ? 0x6F : 0x3B,
+                pressed ? 0x6F : 0x3B));
         canvas.drawCircle(cx, cy, radius - stroke.getStrokeWidth() * 0.5f, stroke);
-        fill.setColor(Color.argb(alpha, 0xB8, 0xB5, 0xC4));
+        fill.setColor(Color.argb(alpha, 0xB8, 0xB8, 0xB8));
         canvas.drawCircle(knobX, knobY, radius * 0.26f, fill);
     }
 }
