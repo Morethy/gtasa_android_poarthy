@@ -113,6 +113,7 @@ public final class Ui {
     public static Typeface SANS_MEDIUM;
     public static Typeface SANS_SEMIBOLD;
     public static Typeface SANS_BOLD;
+    public static Typeface DISPLAY;
     public static Typeface MONO_REGULAR;
     public static Typeface MONO_MEDIUM;
 
@@ -147,6 +148,7 @@ public final class Ui {
         SANS_MEDIUM = load(assets, "fonts/inter_medium.ttf");
         SANS_SEMIBOLD = load(assets, "fonts/inter_semibold.ttf");
         SANS_BOLD = load(assets, "fonts/inter_bold.ttf");
+        DISPLAY = load(assets, "fonts/passion_one_black.ttf");
         MONO_REGULAR = load(assets, "fonts/jetbrains_mono_regular.ttf");
         MONO_MEDIUM = load(assets, "fonts/jetbrains_mono_medium.ttf");
     }

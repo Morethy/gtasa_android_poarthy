@@ -91,7 +91,7 @@ public final class LauncherSceneView extends View {
 
     private final Paint fillPaint = Ui.fillPaint(Ui.BG);
     private final Paint linePaint = Ui.strokePaint(1f, Ui.PANEL_TOP_LINE);
-    private final Paint titlePaint = Ui.textPaint(44f, Ui.TEXT_PRIMARY, Ui.SANS_REGULAR);
+    private final Paint titlePaint = Ui.textPaint(44f, Ui.TEXT_PRIMARY, Ui.DISPLAY);
     private final Paint snowPaint = Ui.fillPaint(Ui.SNOW_GROUND);
     private final Paint dimWindowPaint = Ui.fillPaint(0xFF4B4B4B);
     private final Paint litWindowPaint = Ui.fillPaint(0xFFDEDEDE);
@@ -496,7 +496,7 @@ public final class LauncherSceneView extends View {
     private void drawTitle(Canvas c, int w, int h, int top, String title) {
         float size = h * 0.118f;
         float maxWidth = w * 0.82f;
-        titlePaint.setTypeface(Ui.SANS_REGULAR);
+        titlePaint.setTypeface(Ui.DISPLAY);
         titlePaint.setColor(Ui.TEXT_PRIMARY);
         titlePaint.setTextAlign(Paint.Align.CENTER);
         titlePaint.setTextSize(size);
