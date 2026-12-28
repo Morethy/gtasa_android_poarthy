@@ -45,11 +45,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,8 +89,6 @@ public class GateActivity extends Activity {
     private static final int REQUEST_IMPORT_SAVES = 2;
     private static final int REQUEST_ADD_MUSIC = 3;
     private static final String DISCORD_URL = "https://discord.gg/q7F2nTwqey";
-    private static final String CONF_NAME = "launcher.conf";
-    private static final String CONF_BACKUP = "launcher.conf.preview";
 
     private static final int TAB_FILES = 0;
     private static final int TAB_SAVES_MUSIC = 1;
@@ -123,7 +119,6 @@ public class GateActivity extends Activity {
     private int gyroSensitivityX;
     private int gyroSensitivityY;
     private int shadowsIndex;
-    private boolean firstRunPreview;
 
     private boolean filesReady;
     private boolean accessGranted;
@@ -470,7 +465,6 @@ public class GateActivity extends Activity {
                 prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_Y, 100)));
         shadowsIndex = shadowsIndex(prefs.getString(LauncherSettings.KEY_SHADOWS,
                 LauncherSettings.DEFAULT_SHADOWS));
-        firstRunPreview = prefs.getBoolean(LauncherSettings.KEY_FIRST_RUN_PREVIEW, false);
     }
 
     private void refreshStateFields() {
@@ -1228,123 +1222,6 @@ public class GateActivity extends Activity {
                 "Updates, new builds and support", this::openDiscord);
         addActionRow(content, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
                 "Copy the latest game log to the clipboard", this::copyLog);
-
-        addSectionHeader(content, "DEBUG", 22, 8, Ui.ACCENT_HEADER);
-        addToggleRow(content, "Preview first launch",
-                "Show the app as a fresh install. Tap again to restore your settings.",
-                firstRunPreview, (row, checked) -> setFirstRunPreview(checked));
-    }
-
-    // ---- debug: fresh-install preview -----------------------------------
-
-    private void setFirstRunPreview(boolean enabled) {
-        if (enabled == firstRunPreview)
-            return;
-        if (enabled) {
-            saveSettings();
-            SharedPreferences backup = getSharedPreferences(
-                    LauncherSettings.PREFS_BACKUP, MODE_PRIVATE);
-            Map<String, ?> current = new HashMap<String, Object>(prefs.getAll());
-            SharedPreferences.Editor write = backup.edit().clear();
-            for (Map.Entry<String, ?> entry : current.entrySet()) {
-                if (entry.getKey().equals(LauncherSettings.KEY_FIRST_RUN_PREVIEW))
-                    continue;
-                putPref(write, entry.getKey(), entry.getValue());
-            }
-            if (!write.commit()) {
-                toastLong("Could not save your settings. Preview is off.");
-                loadState();
-                recreate();
-                return;
-            }
-            backupConf(backup);
-            SharedPreferences.Editor clear = prefs.edit();
-            for (String key : current.keySet()) {
-                if (!key.equals(LauncherSettings.KEY_FIRST_RUN_PREVIEW))
-                    clear.remove(key);
-            }
-            clear.putBoolean(LauncherSettings.KEY_FIRST_RUN_PREVIEW, true).commit();
-        } else {
-            SharedPreferences backup = getSharedPreferences(
-                    LauncherSettings.PREFS_BACKUP, MODE_PRIVATE);
-            Map<String, ?> saved = new HashMap<String, Object>(backup.getAll());
-            SharedPreferences.Editor restore = prefs.edit();
-            for (String key : new HashMap<String, Object>(prefs.getAll()).keySet()) {
-                if (!key.equals(LauncherSettings.KEY_FIRST_RUN_PREVIEW))
-                    restore.remove(key);
-            }
-            for (Map.Entry<String, ?> entry : saved.entrySet())
-                putPref(restore, entry.getKey(), entry.getValue());
-            restore.putBoolean(LauncherSettings.KEY_FIRST_RUN_PREVIEW, false).commit();
-            restoreConf(backup);
-            backup.edit().clear().commit();
-        }
-        loadState();
-        recreate();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void putPref(SharedPreferences.Editor editor, String key, Object value) {
-        if (value instanceof Boolean)
-            editor.putBoolean(key, (Boolean) value);
-        else if (value instanceof String)
-            editor.putString(key, (String) value);
-        else if (value instanceof Integer)
-            editor.putInt(key, (Integer) value);
-        else if (value instanceof Long)
-            editor.putLong(key, (Long) value);
-        else if (value instanceof Float)
-            editor.putFloat(key, (Float) value);
-        else if (value instanceof Set) {
-            Set<String> items = new HashSet<String>();
-            for (Object item : (Set<?>) value) {
-                if (item instanceof String)
-                    items.add((String) item);
-            }
-            editor.putStringSet(key, items);
-        }
-    }
-
-    private void backupConf(SharedPreferences backup) {
-        File conf = new File(getFilesDir(), CONF_NAME);
-        File saved = new File(getFilesDir(), CONF_BACKUP);
-        saved.delete();
-        if (conf.isFile()) {
-            copyFile(conf, saved);
-            if (saved.isFile())
-                conf.delete();
-        }
-        backup.edit().putBoolean("conf_saved", saved.isFile()).commit();
-    }
-
-    private void restoreConf(SharedPreferences backup) {
-        File conf = new File(getFilesDir(), CONF_NAME);
-        File saved = new File(getFilesDir(), CONF_BACKUP);
-        if (backup.getBoolean("conf_saved", false)) {
-            copyFile(saved, conf);
-            saved.delete();
-        } else if (conf.exists()) {
-            conf.delete();
-        }
-    }
-
-    private static void copyFile(File from, File to) {
-        InputStream in = null;
-        OutputStream out = null;
-        try {
-            in = new FileInputStream(from);
-            out = new FileOutputStream(to);
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) > 0)
-                out.write(buffer, 0, count);
-        } catch (IOException e) {
-            if (to.exists())
-                to.delete();
-        } finally {
-            closeQuietly(in);
-            closeQuietly(out);
-        }
     }
 
     private void buildCommunityRight(LinearLayout content) {
@@ -2091,7 +1968,7 @@ public class GateActivity extends Activity {
         out.append("renderer=").append(LauncherSettings.RENDERER).append('\n');
         out.append("audio=").append(audio ? "on" : "off").append('\n');
         out.append("shadows=").append(selectedShadows()).append('\n');
-        try (FileWriter writer = new FileWriter(new File(getFilesDir(), CONF_NAME))) {
+        try (FileWriter writer = new FileWriter(new File(getFilesDir(), "launcher.conf"))) {
             writer.write(out.toString());
             return true;
         } catch (IOException e) {
