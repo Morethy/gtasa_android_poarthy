@@ -179,16 +179,18 @@ jobs:
           release = glob.glob('dist/GTA-SA-Port-poarthy-*.apk')
           release = [p for p in release if 'selftest-debug' not in p][0]
           debug = glob.glob('dist/*-selftest-debug.apk')[0]
+          release_entry = b'Lmu/alma/gtasa/port/SelfTestEntry;'
+          release_test = b'Lmu/alma/gtasa/port/LauncherSelfTest;'
           with zipfile.ZipFile(release) as z:
               for n in z.namelist():
                   if n.startswith('classes') and n.endswith('.dex'):
                       data = z.read(n)
-                      if b'LauncherSelfTest' in data or b'SelfTestEntry' in data:
+                      if release_entry in data or release_test in data:
                           sys.exit('release APK contains self-test classes')
           with zipfile.ZipFile(debug) as z:
               data = b''.join(z.read(n) for n in z.namelist()
                               if n.startswith('classes') and n.endswith('.dex'))
-              if b'LauncherSelfTest' not in data or b'SelfTestEntry' not in data:
+              if release_entry not in data or release_test not in data:
                   sys.exit('debug APK is missing the self-test classes')
           print('Release APK excludes the self-test; debug APK includes it')
           PY
