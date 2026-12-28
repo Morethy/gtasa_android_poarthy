@@ -803,17 +803,17 @@ final class LauncherSelfTest {
         final String text = buildText();
         final String publishError = setupError;
         new Thread(() -> {
-            final String path;
-            final String error;
+            String resultPath = null;
+            String resultError = null;
             try {
                 if (publishError != null)
                     throw new IOException(publishError);
-                path = publishZip(json, text);
-                error = null;
+                resultPath = publishZip(json, text);
             } catch (Throwable t) {
-                error = t.toString();
-                path = null;
+                resultError = t.toString();
             }
+            final String path = resultPath;
+            final String error = resultError;
             handler.post(() -> {
                 publishedPath = path;
                 sRunning = false;
