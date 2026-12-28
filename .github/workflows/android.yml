@@ -125,13 +125,26 @@ jobs:
         working-directory: port/android
         env:
           USE_CCACHE: '1'
+          SIGNING_STORE_FILE: ../keystore/release.keystore
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle assembleDebug --no-daemon --stacktrace --build-cache
 
       - name: Verify APK and signature
         run: |
           APK=port/android/app/build/outputs/apk/release/app-release.apk
+          DEBUG_APK=port/android/app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK"
+          test -f "$DEBUG_APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK"
+          REL_SHA=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          DBG_SHA=$("$APKSIGNER" verify --print-certs "$DEBUG_APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          test -n "$REL_SHA"
+          test "$REL_SHA" = "$DBG_SHA"
+          echo "Release and debug APKs use the same signing certificate; debug can update over release"
           python3 - "$APK" <<'PY'
           import sys, zipfile
           apk = sys.argv[1]

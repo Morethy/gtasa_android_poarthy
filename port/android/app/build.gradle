@@ -63,7 +63,8 @@ android {
     buildTypes {
         debug {
             debuggable true
-            signingConfig signingConfigs.sideload
+            // CI signs debug with the release key so it updates over the installed app.
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.sideload
         }
         release {
             minifyEnabled false
