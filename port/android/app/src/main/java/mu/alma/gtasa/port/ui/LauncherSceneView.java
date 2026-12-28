@@ -3,10 +3,12 @@ package mu.alma.gtasa.port.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Picture;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.view.View;
 
 /**
@@ -21,8 +23,27 @@ public final class LauncherSceneView extends View {
     private static final String[] TITLES = {
             "Ready to play", "Searching this phone", "Game files not found"
     };
-    private static final float GROUND_TOP = 0.786f;
-    private static final float GROUND_BOTTOM = 0.832f;
+    private static final float BUILDING_BOTTOM = 0.860f;
+    // Scene art fades into the panel behind the snow line.
+    private static final float FADE_START = 0.749f;
+    private static final float FADE_END = 0.824f;
+    private static final float WINDOW_WIDTH = 0.0029f;
+    private static final float WINDOW_HEIGHT = 0.0083f;
+    private static final float ANTENNA_X = 0.1308f;
+    private static final float ANTENNA_TOP = 0.5985f;
+    private static final float ANTENNA_BASE = 0.6470f;
+    // One continuous hill silhouette from the left edge to the right edge.
+    // Each pair is a point as a fraction of the view width and height.
+    private static final float[][] HILL_POINTS = {
+            {0.000f, 0.7280f}, {0.021f, 0.7120f}, {0.042f, 0.6930f}, {0.063f, 0.6730f},
+            {0.104f, 0.6460f}, {0.125f, 0.6435f}, {0.167f, 0.6630f}, {0.208f, 0.7070f},
+            {0.250f, 0.7390f}, {0.292f, 0.7510f}, {0.333f, 0.7570f}, {0.375f, 0.7600f},
+            {0.417f, 0.7630f}, {0.458f, 0.7660f}, {0.500f, 0.7720f}, {0.542f, 0.7760f},
+            {0.604f, 0.7660f}, {0.646f, 0.7500f}, {0.688f, 0.7280f}, {0.729f, 0.7030f},
+            {0.792f, 0.6520f}, {0.833f, 0.6400f}, {0.854f, 0.6390f}, {0.875f, 0.6470f},
+            {0.917f, 0.6690f}, {0.938f, 0.6800f}, {0.958f, 0.6850f}, {0.979f, 0.6870f},
+            {1.000f, 0.6890f}
+    };
     // Trunk bases sit inside the snow bank, so the snow covers the cut end.
     private static final float PALM_BASE_Y = 0.808f;
     // crown x, crown y, base x, scale
@@ -47,28 +68,48 @@ public final class LauncherSceneView extends View {
 
     static {
         BUILDINGS = new Building[]{
-                b(0.036f, 0.064f, 0.704f, 0x262626, 2, 3),
-                b(0.060f, 0.098f, 0.652f, 0x2A2A2A, 2, 4),
-                b(0.096f, 0.122f, 0.666f, 0x252525, 2, 4),
-                b(0.120f, 0.150f, 0.602f, 0x2D2D2D, 3, 5),
-                b(0.148f, 0.176f, 0.642f, 0x282828, 2, 4),
-                b(0.174f, 0.198f, 0.692f, 0x242424, 2, 3),
-                b(0.196f, 0.224f, 0.668f, 0x292929, 3, 4),
-                b(0.222f, 0.252f, 0.720f, 0x232323, 2, 3),
-                b(0.706f, 0.738f, 0.704f, 0x242424, 2, 3),
-                b(0.734f, 0.764f, 0.654f, 0x282828, 2, 4),
-                b(0.760f, 0.792f, 0.630f, 0x2D2D2D, 2, 5),
-                b(0.788f, 0.816f, 0.674f, 0x262626, 2, 4),
-                b(0.812f, 0.846f, 0.612f, 0x2E2E2E, 3, 5),
-                b(0.842f, 0.876f, 0.702f, 0x252525, 2, 3),
-                b(0.874f, 0.902f, 0.736f, 0x232323, 2, 3),
-                b(0.920f, 0.950f, 0.690f, 0x2A2A2A, 2, 4),
-                b(0.948f, 0.976f, 0.728f, 0x242424, 2, 3)
+                b(0.0425f, 0.0696f, 0.7389f, 0x313131,
+                        0.0490f, 0.7569f, 0.0565f, 0.7569f, 0.0640f, 0.7569f,
+                        0.0567f, 0.7796f),
+                b(0.0721f, 0.0917f, 0.6843f, 0x2B2B2B,
+                        0.0790f, 0.6958f, 0.0865f, 0.7403f, 0.0790f, 0.7625f,
+                        0.0790f, 0.7852f),
+                b(0.0988f, 0.1308f, 0.7102f, 0x313131,
+                        0.1127f, 0.7514f, 0.1202f, 0.7514f, 0.1054f, 0.7741f),
+                b(0.1350f, 0.1533f, 0.6333f, 0x2B2B2B,
+                        0.1415f, 0.6514f, 0.1490f, 0.6958f, 0.1415f, 0.7852f),
+                b(0.1575f, 0.1896f, 0.6944f, 0x313131,
+                        0.1715f, 0.7125f, 0.1790f, 0.7125f, 0.1640f, 0.7347f,
+                        0.1715f, 0.7347f, 0.1640f, 0.7569f, 0.1717f, 0.7796f),
+                b(0.1913f, 0.2158f, 0.7389f, 0x2B2B2B,
+                        0.2052f, 0.7569f, 0.1979f, 0.7796f, 0.2054f, 0.7792f),
+                b(0.2200f, 0.2396f, 0.7611f, 0x292929),
+                b(0.6946f, 0.7221f, 0.7667f, 0x2B2B2B,
+                        0.7092f, 0.7852f),
+                b(0.7262f, 0.7483f, 0.7278f, 0x2B2B2B,
+                        0.7404f, 0.7670f),
+                b(0.7525f, 0.7821f, 0.6611f, 0x313131,
+                        0.7590f, 0.6792f, 0.7665f, 0.6792f, 0.7665f, 0.7014f,
+                        0.7590f, 0.7236f, 0.7590f, 0.7458f, 0.7665f, 0.7458f,
+                        0.7740f, 0.7458f, 0.7592f, 0.7688f),
+                b(0.7863f, 0.8058f, 0.7000f, 0x2B2B2B,
+                        0.8002f, 0.7403f),
+                b(0.8100f, 0.8371f, 0.6111f, 0x313131,
+                        0.8240f, 0.6292f, 0.8315f, 0.6292f, 0.8165f, 0.6514f,
+                        0.8165f, 0.6958f, 0.8240f, 0.6958f, 0.8165f, 0.7403f,
+                        0.8240f, 0.7625f),
+                b(0.8413f, 0.8762f, 0.6870f, 0x2B2B2B,
+                        0.8627f, 0.7069f, 0.8552f, 0.7292f, 0.8552f, 0.7514f),
+                b(0.8796f, 0.8996f, 0.6491f, 0x313131,
+                        0.8865f, 0.7569f, 0.8940f, 0.7569f),
+                b(0.9038f, 0.9358f, 0.7222f, 0x2B2B2B,
+                        0.9102f, 0.7625f, 0.9196f, 0.7607f),
+                b(0.9400f, 0.9646f, 0.7500f, 0x313131)
         };
     }
 
-    private static Building b(float x1, float x2, float top, int color, int cols, int rows) {
-        return new Building(x1, x2, top, color, cols, rows);
+    private static Building b(float x1, float x2, float top, int color, float... windows) {
+        return new Building(x1, x2, top, color, windows);
     }
 
     private static final class Building {
@@ -76,16 +117,15 @@ public final class LauncherSceneView extends View {
         final float x2;
         final float top;
         final int color;
-        final int cols;
-        final int rows;
+        // Window centers as cx, cy pairs, as fractions of width and height.
+        final float[] windows;
 
-        Building(float x1, float x2, float top, int color, int cols, int rows) {
+        Building(float x1, float x2, float top, int color, float[] windows) {
             this.x1 = x1;
             this.x2 = x2;
             this.top = top;
             this.color = color;
-            this.cols = cols;
-            this.rows = rows;
+            this.windows = windows;
         }
     }
 
@@ -94,11 +134,12 @@ public final class LauncherSceneView extends View {
     private final Paint titlePaint = Ui.textPaint(44f, Ui.TEXT_PRIMARY, Ui.DISPLAY);
     private final Paint snowPaint = Ui.fillPaint(Ui.SNOW_GROUND);
     private final Paint dimWindowPaint = Ui.fillPaint(0xFF4B4B4B);
-    private final Paint litWindowPaint = Ui.fillPaint(0xFFDEDEDE);
-    private final Paint hillPaint = Ui.fillPaint(0xFF202020);
+    private final Paint litWindowPaint = Ui.fillPaint(0xFFE5E5E5);
+    private final Paint hillPaint = Ui.fillPaint(0xFF222222);
     private final Paint buildingPaint = Ui.fillPaint(0xFF2A2A2A);
     private final Paint palmPaint = Ui.fillPaint(0xFFDEDEDE);
-    private final Paint antennaPaint = Ui.strokePaint(1.4f, 0xFF555555);
+    private final Paint antennaPaint = Ui.strokePaint(1.4f, 0xFF3A3A3A);
+    private final Paint fadePaint = new Paint();
     private final Paint moonPaint = Ui.fillPaint(Ui.SCENE_STAR);
     private final Paint moonCutPaint = Ui.fillPaint(Ui.PANEL);
     private final Paint panelPaint = Ui.fillPaint(Ui.PANEL);
@@ -106,8 +147,7 @@ public final class LauncherSceneView extends View {
     private final Path panelPath = new Path();
     private final Path panelLine = new Path();
     private final Path snowGround = new Path();
-    private final Path hillLeft = new Path();
-    private final Path hillRight = new Path();
+    private final Path hillPath = new Path();
     private final Path palmLeaf = new Path();
     private final Path trunkPath = new Path();
     private final RectF scratch = new RectF();
@@ -254,6 +294,7 @@ public final class LauncherSceneView extends View {
         drawMoon(c, w, h);
         drawHills(c, w, h);
         drawBuildings(c, w, h, sceneState);
+        drawFade(c, w, h);
         drawPalms(c, w, h);
         drawSnowGround(c, w, h);
         drawTitle(c, w, h, top, TITLES[sceneState]);
@@ -271,89 +312,89 @@ public final class LauncherSceneView extends View {
     private void drawHills(Canvas c, int w, int h) {
         float wf = w;
         float hf = h;
-        hillLeft.reset();
-        hillLeft.moveTo(0f, hf * 0.790f);
-        hillLeft.cubicTo(wf * 0.050f, hf * 0.700f, wf * 0.115f, hf * 0.640f,
-                wf * 0.185f, hf * 0.654f);
-        hillLeft.cubicTo(wf * 0.250f, hf * 0.667f, wf * 0.300f, hf * 0.730f,
-                wf * 0.370f, hf * 0.790f);
-        hillLeft.lineTo(wf * 0.370f, hf * 0.840f);
-        hillLeft.lineTo(0f, hf * 0.840f);
-        hillLeft.close();
-        c.drawPath(hillLeft, hillPaint);
-
-        hillRight.reset();
-        hillRight.moveTo(wf * 0.640f, hf * 0.800f);
-        hillRight.cubicTo(wf * 0.695f, hf * 0.730f, wf * 0.755f, hf * 0.665f,
-                wf * 0.830f, hf * 0.638f);
-        hillRight.cubicTo(wf * 0.895f, hf * 0.615f, wf * 0.955f, hf * 0.650f,
-                wf, hf * 0.690f);
-        hillRight.lineTo(wf, hf * 0.840f);
-        hillRight.lineTo(wf * 0.640f, hf * 0.840f);
-        hillRight.close();
-        c.drawPath(hillRight, hillPaint);
+        int last = HILL_POINTS.length - 1;
+        hillPath.reset();
+        hillPath.moveTo(HILL_POINTS[0][0] * wf, HILL_POINTS[0][1] * hf);
+        for (int i = 0; i < last; i++) {
+            float[] p0 = HILL_POINTS[Math.max(i - 1, 0)];
+            float[] p1 = HILL_POINTS[i];
+            float[] p2 = HILL_POINTS[i + 1];
+            float[] p3 = HILL_POINTS[Math.min(i + 2, last)];
+            hillPath.cubicTo(
+                    (p1[0] + (p2[0] - p0[0]) / 6f) * wf,
+                    (p1[1] + (p2[1] - p0[1]) / 6f) * hf,
+                    (p2[0] - (p3[0] - p1[0]) / 6f) * wf,
+                    (p2[1] - (p3[1] - p1[1]) / 6f) * hf,
+                    p2[0] * wf, p2[1] * hf);
+        }
+        hillPath.lineTo(wf, hf * BUILDING_BOTTOM);
+        hillPath.lineTo(0f, hf * BUILDING_BOTTOM);
+        hillPath.close();
+        c.drawPath(hillPath, hillPaint);
     }
 
-    private static int windowHash(int building, int col, int row) {
-        int x = building * 73856093 ^ col * 19349663 ^ row * 83492791;
+    private void drawFade(Canvas c, int w, int h) {
+        float wf = w;
+        float hf = h;
+        float start = hf * FADE_START;
+        float end = hf * FADE_END;
+        fadePaint.setShader(new LinearGradient(0f, start, 0f, end,
+                Ui.PANEL & 0x00FFFFFF, Ui.PANEL, Shader.TileMode.CLAMP));
+        c.drawRect(0f, start, wf, hf, fadePaint);
+    }
+
+    private static int windowHash(int building, int window) {
+        int x = building * 73856093 ^ window * 19349663;
         x ^= (x >>> 13);
         x *= 0x5bd1e995;
         x ^= (x >>> 15);
         return Math.floorMod(x, 100);
     }
 
-    private boolean isLit(int sceneState, int h) {
+    private boolean isLit(int sceneState, int hash) {
         if (sceneState == STATE_READY)
-            return h < 25;
+            return true;
         if (sceneState == STATE_SEARCHING)
-            return h < 14;
-        return h < 3;
+            return hash < 55;
+        return hash < 15;
     }
 
     private void drawBuildings(Canvas c, int w, int h, int sceneState) {
         float wf = w;
         float hf = h;
-        float ground = hf * GROUND_TOP + (GROUND_BOTTOM - GROUND_TOP) * hf * 0.62f;
+        float bottom = hf * BUILDING_BOTTOM;
         float corner = Ui.dp(3f);
+
+        // Short, faint antenna beside the tall left tower.
+        float antennaX = ANTENNA_X * wf;
+        c.drawLine(antennaX, ANTENNA_BASE * hf, antennaX, ANTENNA_TOP * hf, antennaPaint);
+        c.drawLine(antennaX - wf * 0.0049f, 0.6173f * hf,
+                antennaX + wf * 0.0049f, 0.6173f * hf, antennaPaint);
+        c.drawLine(antennaX - wf * 0.0038f, 0.6312f * hf,
+                antennaX + wf * 0.0038f, 0.6312f * hf, antennaPaint);
+
+        float winW = wf * WINDOW_WIDTH;
+        float winH = hf * WINDOW_HEIGHT;
+        float winCorner = Math.min(Ui.dp(1f), winH * 0.35f);
         for (int bi = 0; bi < BUILDINGS.length; bi++) {
             Building b = BUILDINGS[bi];
             float left = b.x1 * wf;
             float right = b.x2 * wf;
             float top = b.top * hf;
-            scratch.set(left, top, right, ground);
+            scratch.set(left, top, right, bottom);
             buildingPaint.setColor(0xFF000000 | b.color);
             c.drawRoundRect(scratch, corner, corner, buildingPaint);
 
-            float bw = right - left;
-            float bh = ground - top;
-            float winW = bw / (b.cols * 2f + 1f) * 0.78f;
-            float winH = Math.min(hf * 0.014f, bh / (b.rows * 2.5f));
-            float stepX = (bw - b.cols * winW) / (b.cols + 1f);
-            float stepY = (bh - hf * 0.035f - b.rows * winH) / Math.max(1, b.rows);
-            if (stepY < winH * 1.20f)
-                stepY = winH * 1.20f;
-            float startY = top + hf * 0.028f;
-            for (int row = 0; row < b.rows; row++) {
-                float wy = startY + row * stepY;
-                if (wy + winH > ground - hf * 0.018f)
-                    break;
-                for (int col = 0; col < b.cols; col++) {
-                    float wx = left + stepX + col * (winW + stepX);
-                    int hash = windowHash(bi, col, row);
-                    boolean lit = isLit(sceneState, hash);
-                    c.drawRect(wx, wy, wx + winW, wy + winH,
-                            lit ? litWindowPaint : dimWindowPaint);
-                }
+            for (int wi = 0; wi < b.windows.length / 2; wi++) {
+                float cx = b.windows[wi * 2] * wf;
+                float cy = b.windows[wi * 2 + 1] * hf;
+                scratch.set(cx - winW * 0.5f, cy - winH * 0.5f,
+                        cx + winW * 0.5f, cy + winH * 0.5f);
+                boolean lit = isLit(sceneState, windowHash(bi, wi));
+                c.drawRoundRect(scratch, winCorner, winCorner,
+                        lit ? litWindowPaint : dimWindowPaint);
             }
         }
-        // Antenna on the tall left tower and the tall right tower.
-        float ax1 = (0.120f + 0.150f) * 0.5f * wf;
-        float ay1 = 0.602f * hf;
-        c.drawLine(ax1, ay1, ax1, ay1 - hf * 0.070f, antennaPaint);
-        c.drawLine(ax1 - wf * 0.009f, ay1 - hf * 0.052f, ax1 + wf * 0.009f,
-                ay1 - hf * 0.052f, antennaPaint);
-        c.drawLine(ax1 - wf * 0.006f, ay1 - hf * 0.036f, ax1 + wf * 0.006f,
-                ay1 - hf * 0.036f, antennaPaint);
     }
 
     private void drawPalms(Canvas c, int w, int h) {
