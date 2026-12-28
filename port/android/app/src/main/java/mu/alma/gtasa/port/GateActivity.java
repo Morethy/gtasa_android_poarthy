@@ -69,7 +69,7 @@ import mu.alma.gtasa.port.ui.MenuRow;
 import mu.alma.gtasa.port.ui.OptionRow;
 import mu.alma.gtasa.port.ui.PathBoxView;
 import mu.alma.gtasa.port.ui.PlayButton;
-import mu.alma.gtasa.port.ui.SegmentedSelector;
+import mu.alma.gtasa.port.ui.SelectorRow;
 import mu.alma.gtasa.port.ui.SettingsPage;
 import mu.alma.gtasa.port.ui.SliderView;
 import mu.alma.gtasa.port.ui.SnowfallView;
@@ -759,6 +759,8 @@ public class GateActivity extends Activity {
             return buildFilesPage();
         if (tab == TAB_DISPLAY)
             return buildDisplayPage();
+        if (tab == TAB_GRAPHICS)
+            return buildGraphicsPage();
         return buildLegacyPage(tab);
     }
 
@@ -808,7 +810,29 @@ public class GateActivity extends Activity {
         infoCard.addView(new InfoRow(this, "Graphics driver",
                 "System driver, no Vulkan", "OpenGL ES 2"), matchWrap());
         page.addNote("Resolution and fullscreen changes are applied the next time you tap Play.");
+        return settingsScroll(page);
+    }
 
+    private View buildGraphicsPage() {
+        SettingsPage page = new SettingsPage(this, "Graphics",
+                "Renderer, shadows and image quality.");
+        LinearLayout card = page.addCardSection("Renderer", null);
+        card.addView(new InfoRow(this, "Driver", "OpenGL ES 2 (system driver)", "GLES2"),
+                matchWrap());
+        SelectorRow shadowsRow = new SelectorRow(this, "Shadows",
+                "Ground shadow quality and update rate",
+                new String[]{"LOW (DEFAULT)", "OFF", "HIGH"}, shadowsIndex);
+        shadowsRow.setOnSelectedListener(index -> shadowsIndex = index);
+        card.addView(shadowsRow, matchWrap());
+        page.addNote("This build carries the GL ES 2 renderer. Vulkan is not compiled in.");
+        page.addNote("Low draws the object, tree and light shadows but skips the map's baked "
+                + "ones, keeps 8 real-time casters instead of 16 and updates them every other "
+                + "frame. Off removes ground shadows entirely for the most frames; High is "
+                + "the PC path.");
+        return settingsScroll(page);
+    }
+
+    private View settingsScroll(SettingsPage page) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
@@ -941,26 +965,6 @@ public class GateActivity extends Activity {
         parent.addView(view, lp);
     }
 
-    private TextView rowTitle(String text) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextColor(Ui.TEXT_PRIMARY);
-        view.setTypeface(Ui.SANS_SEMIBOLD);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(16.5f));
-        view.setIncludeFontPadding(false);
-        return view;
-    }
-
-    private TextView rowSubtitle(String text) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextColor(Ui.TEXT_MUTED);
-        view.setTypeface(Ui.SANS_REGULAR);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13f));
-        view.setIncludeFontPadding(false);
-        return view;
-    }
-
     private TextView footnote(String text) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -999,9 +1003,6 @@ public class GateActivity extends Activity {
             case TAB_DISPLAY:
                 buildDisplayLeft(content);
                 break;
-            case TAB_GRAPHICS:
-                buildGraphicsLeft(content);
-                break;
             case TAB_AUDIO:
                 buildAudioLeft(content);
                 break;
@@ -1028,9 +1029,6 @@ public class GateActivity extends Activity {
                 break;
             case TAB_DISPLAY:
                 buildDisplayRight(content);
-                break;
-            case TAB_GRAPHICS:
-                buildGraphicsRight(content);
                 break;
             case TAB_AUDIO:
                 buildAudioRight(content);
@@ -1151,49 +1149,6 @@ public class GateActivity extends Activity {
         LinearLayout.LayoutParams lp = matchWrap();
         lp.topMargin = Ui.dpi(20f);
         content.addView(note, lp);
-    }
-
-    // ---- tab: GRAPHICS ---------------------------------------------------
-
-    private void buildGraphicsLeft(LinearLayout content) {
-        addSectionHeader(content, "GRAPHICS", 0, 8, Ui.ACCENT_HEADER);
-        content.addView(new InfoRow(this, "Driver", "OpenGL ES 2 (system driver)", "GLES2"),
-                matchWrap());
-
-        LinearLayout segmentBox = new LinearLayout(this);
-        segmentBox.setOrientation(LinearLayout.VERTICAL);
-        int padH = Ui.dpi(16f);
-        segmentBox.setPadding(padH, Ui.dpi(12f), padH, Ui.dpi(12f));
-        segmentBox.addView(rowTitle("Shadows"), matchWrap());
-        TextView subtitle = rowSubtitle("Ground shadow quality and update rate");
-        LinearLayout.LayoutParams subtitleLp = matchWrap();
-        subtitleLp.topMargin = Ui.dpi(3f);
-        segmentBox.addView(subtitle, subtitleLp);
-        String[] labels = {"LOW (DEFAULT)", "OFF", "HIGH"};
-        SegmentedSelector selector = new SegmentedSelector(this, labels, shadowsIndex);
-        LinearLayout.LayoutParams selectorLp = matchWrap();
-        selectorLp.topMargin = Ui.dpi(10f);
-        segmentBox.addView(selector, selectorLp);
-        selector.setOnSelectedListener(index -> shadowsIndex = index);
-        content.addView(segmentBox, matchWrap());
-
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.DIVIDER);
-        content.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dpi(1f))));
-    }
-
-    private void buildGraphicsRight(LinearLayout content) {
-        addSectionHeader(content, "RENDERER", 0, 8, Ui.ACCENT_HEADER);
-        content.addView(footnote(
-                "This build carries the GL ES 2 renderer. Vulkan is not compiled in."),
-                matchWrap());
-        addSectionHeader(content, "SHADOWS", 22, 8, Ui.ACCENT_HEADER);
-        content.addView(footnote(
-                "Low draws the object, tree and light shadows but skips the map's baked ones, "
-                        + "keeps 8 real-time casters instead of 16 and updates them every other "
-                        + "frame. Off removes ground shadows entirely for the most frames; High "
-                        + "is the PC path."), matchWrap());
     }
 
     // ---- tab: AUDIO ------------------------------------------------------

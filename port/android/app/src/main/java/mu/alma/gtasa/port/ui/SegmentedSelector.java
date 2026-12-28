@@ -43,6 +43,10 @@ public final class SegmentedSelector extends LinearLayout {
         this.listener = listener;
     }
 
+    public int getSelectedIndex() {
+        return selectedIndex;
+    }
+
     public void select(int index, boolean notify) {
         if (index < 0 || index >= buttons.length)
             return;
