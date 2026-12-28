@@ -42,12 +42,16 @@
 #include "Animation/CutsceneMgr.h"
 #include "Core/ModelIds.h"
 #include "Core/Physical.h"
+#include "win/GameState.h"
 
 #include <math.h>
 
 #if defined(__ANDROID__)
 #include <SDL_system.h>
 #endif
+
+// osw_linux.cpp's main-loop state (win/GameState.h's values).
+extern uint32 gGameState;
 
 // SDLActivity's COMMAND_USER is 0x8000; the pad uses +1 and the mission
 // dialog +2, so the cheat state uses +3.
