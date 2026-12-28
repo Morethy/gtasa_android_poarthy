@@ -1588,6 +1588,7 @@ static void HandleEvent(const PortEvent &event)
 }
 
 extern "C" void PortCheatTick(void);  // platform/cheat_tools.cpp
+extern "C" void PortCheatLateTick(void);  // platform/cheat_tools.cpp
 
 void MessageLoop()
 {
@@ -2332,6 +2333,7 @@ int main(int argc, char **argv)
                 break;
             }
             }
+            PortCheatLateTick();
             bWindowActive = TRUE;
         }
 

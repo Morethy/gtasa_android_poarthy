@@ -381,6 +381,11 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
                 cheatMenu.onState((Integer) param);
             return true;
         }
+        if (command == COMMAND_USER + 4 && param instanceof Integer) {
+            if (cheatMenu != null)
+                cheatMenu.onState2((Integer) param);
+            return true;
+        }
         return super.onUnhandledMessage(command, param);
     }
 

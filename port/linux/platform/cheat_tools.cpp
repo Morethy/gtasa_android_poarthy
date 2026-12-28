@@ -15,9 +15,13 @@
 #include "Core/Pools.h"
 #include "Core/Stats.h"
 #include "Core/Wanted.h"
+#include "Core/Camera.h"
+#include "Core/ModelIndices.h"
 #include "Control/script.h"
 #include "Control/gamelogic.h"
 #include "Control/cheat.h"
+#include "Control/carctrl.h"
+#include "Control/pickups.h"
 #include "ModelInfo/ModelInfo.h"
 #include "ModelInfo/VehicleModelInfo.h"
 #include "Renderer/Streaming.h"
@@ -25,6 +29,7 @@
 #include "Peds/Ped.h"
 #include "Peds/PlayerPed.h"
 #include "Peds/PedIntelligence.h"
+#include "Peds/population.h"
 #include "Vehicles/Vehicle.h"
 #include "Vehicles/Automobile.h"
 #include "Vehicles/Bike.h"
@@ -35,12 +40,16 @@
 #include "Vehicles/Planes.h"
 #include "Vehicles/QuadBike.h"
 #include "Vehicles/Trailer.h"
+#include "Weapons/Weapon.h"
+#include "Weapons/WeaponInfo.h"
+#include "Weapons/explosion.h"
+#include "Collision/ColPoint.h"
 #include "Event/Events.h"
 #include "Task/TaskJumpFall.h"
 #include "Task/TaskTypes.h"
 #include "FrontEnd/Frontend.h"
+#include "FrontEnd/Radar.h"
 #include "Animation/CutsceneMgr.h"
-#include "Core/ModelIds.h"
 #include "Core/Physical.h"
 #include "win/GameState.h"
 
@@ -54,8 +63,9 @@
 extern uint32 gGameState;
 
 // SDLActivity's COMMAND_USER is 0x8000; the pad uses +1 and the mission
-// dialog +2, so the cheat state uses +3.
+// dialog +2, so the cheat state uses +3 and +4.
 #define PORT_MESSAGE_CHEAT_STATE 0x8003
+#define PORT_MESSAGE_CHEAT_STATE2 0x8004
 
 // Commands from GameActivity's overlay. Keep in step with CheatMenu.java.
 enum
@@ -75,10 +85,38 @@ enum
     CHEAT_CMD_REPAIR_VEHICLE = 13,
     CHEAT_CMD_TOGGLE_UNBREAKABLE = 14,
     CHEAT_CMD_SET_WEATHER = 15,
-    CHEAT_CMD_SET_HOUR = 16
+    CHEAT_CMD_SET_HOUR = 16,
+    CHEAT_CMD_RESET_ALL = 17,
+    CHEAT_CMD_SET_WANTED = 18,
+    CHEAT_CMD_TOGGLE_WANTED_LOCK = 19,
+    CHEAT_CMD_TOGGLE_HEALTH_CAP = 20,
+    CHEAT_CMD_TOGGLE_SUPER_PUNCH = 21,
+    CHEAT_CMD_TOGGLE_NO_FALL_DROWN = 22,
+    CHEAT_CMD_SET_RUN_SPEED = 23,
+    CHEAT_CMD_TOGGLE_FREEZE = 24,
+    CHEAT_CMD_FLIP_VEHICLE = 25,
+    CHEAT_CMD_SPEED_BOOST = 26,
+    CHEAT_CMD_HYDRAULIC_JUMP = 27,
+    CHEAT_CMD_TOGGLE_FLY_CARS = 28,
+    CHEAT_CMD_TOGGLE_LOCK_DOORS = 29,
+    CHEAT_CMD_DELETE_SPAWNED_VEHICLE = 30,
+    CHEAT_CMD_MAX_WEAPON_SKILL = 31,
+    CHEAT_CMD_TOGGLE_NO_RELOAD = 32,
+    CHEAT_CMD_TOGGLE_EXPLOSIVE_BULLETS = 33,
+    CHEAT_CMD_TOGGLE_RAPID_FIRE = 34,
+    CHEAT_CMD_GIVE_STARTER_KIT = 35,
+    CHEAT_CMD_GIVE_FULL_KIT = 36,
+    CHEAT_CMD_SET_PED_DENSITY = 37,
+    CHEAT_CMD_SET_TRAFFIC_DENSITY = 38,
+    CHEAT_CMD_TOGGLE_RIOT = 39,
+    CHEAT_CMD_CLEAR_TRAFFIC = 40,
+    CHEAT_CMD_SET_TIME_SPEED = 41,
+    CHEAT_CMD_SHOW_ALL_MAP_ICONS = 42,
+    CHEAT_CMD_SPAWN_HEALTH_PICKUP = 43,
+    CHEAT_CMD_RESTORE_SAVED = 44
 };
 
-// Results packed into bits 8..11 of the state message.
+// Results packed into bits 8..11 of the first state message.
 enum
 {
     CHEAT_RESULT_NONE = 0,
@@ -95,6 +133,8 @@ enum
 #define CHEAT_MONEY_ADD 100000
 #define CHEAT_VEHICLES_LIMIT 50
 #define CHEAT_VEHICLE_GAP 2.0f
+#define CHEAT_HEALTH_CAP 200
+#define CHEAT_NORMAL_HEALTH 100
 
 namespace
 {
@@ -112,7 +152,7 @@ volatile unsigned int s_queueTail;  // UI thread writes here
 volatile int s_enabled;
 bool s_wasEnabled;
 
-// Written by the game thread, read by the UI thread only through the state message.
+// Written by the game thread, read by the UI thread only through the state messages.
 struct CheatState
 {
     bool god;
@@ -129,13 +169,49 @@ struct CheatState
     bool savedTyresDontBurst;
     bool savedPetrolTankWeak;
 
+    bool wantedLock;
+    int wantedLevel;
+    bool healthUp;
+    bool superPunch;
+    bool noFallDrown;
+    bool savedDrowns;
+    float airHealth;
+    int runSpeed;  // 0 normal, 1 fast, 2 very fast
+    bool freeze;
+    CVector freezePos;
+    CVehicle *freezeVehicle;
+    bool freezeHasPos;
+
+    bool flyCars;
+    bool lockDoors;
+    CVehicle *lockedVehicle;
+    eCarLockState savedLockState;
+    CVehicle *spawnedVehicle;
+
+    bool noReload;
+    bool explosiveBullets;
+    bool rapidFire;
+    int lastWeapon;
+    int lastClip;
+
+    bool riot;
+    int pedDensity;      // 0 off, 1 low, 2 normal, 3 high
+    int trafficDensity;  // 0 off, 1 low, 2 normal, 3 high
+    int timeSpeed;       // 0 half, 1 normal, 2 double
+
     int lastPacked;
+    int lastPacked2;
     bool sentOnce;
 
     CheatState()
         : god(false), neverWanted(false), infiniteSprint(false), infiniteAmmo(false), unbreakable(false), weatherMode(0),
           result(CHEAT_RESULT_NONE), unbreakableVehicle(NULL), savedCanBeDamaged(true), savedIgnoresExplosions(false),
-          savedTyresDontBurst(false), savedPetrolTankWeak(true), lastPacked(0), sentOnce(false)
+          savedTyresDontBurst(false), savedPetrolTankWeak(true), wantedLock(false), wantedLevel(0), healthUp(false),
+          superPunch(false), noFallDrown(false), savedDrowns(true), airHealth(0.0f), runSpeed(0), freeze(false),
+          freezePos(0.0f, 0.0f, 0.0f), freezeVehicle(NULL), freezeHasPos(false), flyCars(false), lockDoors(false),
+          lockedVehicle(NULL), savedLockState(CARLOCK_UNLOCKED), spawnedVehicle(NULL), noReload(false),
+          explosiveBullets(false), rapidFire(false), lastWeapon(0), lastClip(0), riot(false), pedDensity(2),
+          trafficDensity(2), timeSpeed(1), lastPacked(0), lastPacked2(0), sentOnce(false)
     {
     }
 };
@@ -158,6 +234,12 @@ const int s_spawnModels[] = {
 const int s_giveWeapons[] = {WEAPONTYPE_DESERT_EAGLE, WEAPONTYPE_SHOTGUN, WEAPONTYPE_MP5,
                              WEAPONTYPE_AK47,         WEAPONTYPE_M4,     WEAPONTYPE_SNIPERRIFLE,
                              WEAPONTYPE_ROCKETLAUNCHER, WEAPONTYPE_MINIGUN};
+
+const int s_starterKit[] = {WEAPONTYPE_PISTOL, WEAPONTYPE_SHOTGUN, WEAPONTYPE_MP5, WEAPONTYPE_AK47};
+
+const float s_densityFactors[4] = {0.0f, 0.5f, 1.0f, 2.0f};
+const float s_timeScales[3] = {0.5f, 1.0f, 2.0f};
+const float s_runMultipliers[3] = {1.0f, 1.25f, 1.5f};
 
 struct ColorSwatch
 {
@@ -197,6 +279,15 @@ void SendState(int value)
 #endif
 }
 
+void SendState2(int value)
+{
+#if defined(__ANDROID__)
+    SDL_AndroidSendMessage(PORT_MESSAGE_CHEAT_STATE2, value);
+#else
+    (void)value;
+#endif
+}
+
 bool IsPlayingNow()
 {
     if (gGameState != GS_PLAYING_GAME)
@@ -210,6 +301,16 @@ bool IsPlayingNow()
     if (CWorld::Players[CWorld::PlayerInFocus].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING)
         return false;
     return FindPlayerPed() != NULL;
+}
+
+void SetGameCheat(uint32 cheat, bool on)
+{
+    if (CCheat::IsCheatActive(cheat) == on)
+        return;
+    if (on)
+        CCheat::ActivateCheat(cheat);
+    else
+        CCheat::ClearCheat(cheat);
 }
 
 void RestoreUnbreakable()
@@ -241,6 +342,64 @@ void ApplyUnbreakable(CVehicle *vehicle)
     vehicle->SetIgnoresExplosions(true);
     vehicle->m_nVehicleFlags.bTyresDontBurst = true;
     vehicle->m_nVehicleFlags.bPetrolTankIsWeakPoint = false;
+}
+
+void RestoreLockedDoors()
+{
+    CVehicle *vehicle = s_state.lockedVehicle;
+    s_state.lockedVehicle = NULL;
+    if (!vehicle || !IsVehiclePointerValid(vehicle))
+        return;
+
+    vehicle->SetCarDoorLocks(s_state.savedLockState);
+}
+
+void ApplyLockedDoors(CVehicle *vehicle)
+{
+    if (!vehicle || vehicle == s_state.lockedVehicle)
+        return;
+
+    RestoreLockedDoors();
+    s_state.lockedVehicle = vehicle;
+    s_state.savedLockState = vehicle->m_eDoorLockState;
+    vehicle->SetCarDoorLocks(CARLOCK_LOCKED);
+}
+
+void KeepHealthCap()
+{
+    CPlayerInfo &info = CWorld::Players[CWorld::PlayerInFocus];
+    if (s_state.healthUp)
+    {
+        info.MaxHealth = CHEAT_HEALTH_CAP;
+        info.MaxArmour = CHEAT_HEALTH_CAP;
+    }
+}
+
+void SetHealthCap(bool on, CPlayerPed *ped)
+{
+    CPlayerInfo &info = CWorld::Players[CWorld::PlayerInFocus];
+    if (on)
+    {
+        info.MaxHealth = CHEAT_HEALTH_CAP;
+        info.MaxArmour = CHEAT_HEALTH_CAP;
+        if (ped)
+        {
+            ped->m_nHealth = (float)CHEAT_HEALTH_CAP;
+            ped->m_nArmour = (float)CHEAT_HEALTH_CAP;
+        }
+    }
+    else
+    {
+        info.MaxHealth = CHEAT_NORMAL_HEALTH;
+        info.MaxArmour = CHEAT_NORMAL_HEALTH;
+        if (ped)
+        {
+            if (ped->m_nHealth > (float)CHEAT_NORMAL_HEALTH)
+                ped->m_nHealth = (float)CHEAT_NORMAL_HEALTH;
+            if (ped->m_nArmour > (float)CHEAT_NORMAL_HEALTH)
+                ped->m_nArmour = (float)CHEAT_NORMAL_HEALTH;
+        }
+    }
 }
 
 void FillAmmo(CPlayerPed *ped)
@@ -393,6 +552,7 @@ CVehicle *SpawnCheatVehicle(int modelId)
     else if (newVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT)
         ((CAutomobile *)newVehicle)->PlaceOnRoadProperly();
 
+    s_state.spawnedVehicle = newVehicle;
     return newVehicle;
 }
 
@@ -423,26 +583,227 @@ void SetVehicleColor(CVehicle *vehicle, int swatch)
     vehicle->m_nVehicleFlags.bDontSetColourWhenRemapping = false;
 }
 
+void FlipVehicle(CVehicle *vehicle)
+{
+    if (!vehicle)
+        return;
+
+    CVector position = vehicle->GetPosition();
+    float heading = vehicle->GetHeading();
+    vehicle->SetOrientation(0.0f, 0.0f, heading);
+    position.z += 0.5f;
+    vehicle->SetPosition(position);
+    vehicle->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+    vehicle->SetTurnSpeed(0.0f, 0.0f, 0.0f);
+
+    int type = vehicle->GetBaseVehicleType();
+    if (type == VEHICLE_TYPE_BIKE)
+        ((CBike *)vehicle)->PlaceOnRoadProperly();
+    else if (type == VEHICLE_TYPE_CAR || type == VEHICLE_TYPE_QUADBIKE || type == VEHICLE_TYPE_MONSTERTRUCK)
+        ((CAutomobile *)vehicle)->PlaceOnRoadProperly();
+}
+
+void BoostVehicle(CVehicle *vehicle)
+{
+    if (!vehicle)
+        return;
+
+    CVector forward = vehicle->GetMatrix().GetForward();
+    forward.z = 0.0f;
+    float length = sqrtf(forward.x * forward.x + forward.y * forward.y);
+    if (length < 0.01f)
+        return;
+    forward.x /= length;
+    forward.y /= length;
+
+    float speed = sqrtf(vehicle->m_vecMoveSpeed.x * vehicle->m_vecMoveSpeed.x +
+                        vehicle->m_vecMoveSpeed.y * vehicle->m_vecMoveSpeed.y);
+    if (speed < 50.0f)
+    {
+        vehicle->m_vecMoveSpeed.x += forward.x * 8.0f;
+        vehicle->m_vecMoveSpeed.y += forward.y * 8.0f;
+    }
+}
+
+void ClearTraffic(CVehicle *playerVehicle)
+{
+    CVehiclePool &pool = CPools::GetVehiclePool();
+    int i = pool.GetSize();
+    while (i--)
+    {
+        CVehicle *vehicle = pool.GetSlot(i);
+        if (!vehicle || vehicle == playerVehicle || vehicle->m_nVehicleFlags.bIsLocked || !vehicle->CanBeDeleted())
+            continue;
+        CWorld::Remove(vehicle);
+        delete vehicle;
+    }
+}
+
+void DeleteSpawnedVehicle(CVehicle *playerVehicle)
+{
+    CVehicle *vehicle = s_state.spawnedVehicle;
+    if (vehicle && !IsVehiclePointerValid(vehicle))
+    {
+        s_state.spawnedVehicle = NULL;
+        vehicle = NULL;
+    }
+    if (!vehicle || vehicle == playerVehicle || !vehicle->CanBeDeleted())
+        return;
+
+    CWorld::Remove(vehicle);
+    delete vehicle;
+    s_state.spawnedVehicle = NULL;
+}
+
+bool SpawnHealthPickup(CPlayerPed *ped)
+{
+    if (!ped)
+        return false;
+
+    CVector position = ped->GetPosition();
+    CVector forward = ped->GetMatrix().GetForward();
+    position.x += forward.x * 1.5f;
+    position.y += forward.y * 1.5f;
+    position.z = CWorld::FindGroundZFor3DCoord(position.x, position.y, position.z + 1.0f, NULL, NULL) + 0.2f;
+    return CPickups::GenerateNewOne(position, MI_PICKUP_HEALTH, PICKUP_ONCE_TIMEOUT_SLOW, 0, 0, false, NULL) >= 0;
+}
+
+void RevealMapIcons()
+{
+    for (int i = 0; i < NUM_RADAR_TRACES; i++)
+    {
+        sRadarTrace &trace = CRadar::ms_RadarTrace[i];
+        if (trace.BlipType != BLIPTYPE_UNUSED)
+            trace.nBlipDisplayFlag = BLIPDISPLAY_BOTH;
+    }
+}
+
+void FireExplosiveBullet(CPlayerPed *ped, CWeapon &weapon)
+{
+    CWeaponInfo *info = CWeaponInfo::GetWeaponInfo(weapon.m_eWeaponType, WEAPONSKILL_STD);
+    if (!info || info->GetWeaponFireType() != FIRETYPE_INSTANT_HIT)
+        return;
+
+    float range = info->GetWeaponRange();
+    if (range < 1.0f)
+        range = 100.0f;
+
+    CVector muzzle = ped->GetPosition();
+    muzzle.z += 0.6f;
+    CVector source, target;
+    TheCamera.Find3rdPersonCamTargetVector(range, muzzle, source, target);
+
+    CColPoint colPoint;
+    CEntity *hitEntity = NULL;
+    if (CWorld::ProcessLineOfSight(source, target, colPoint, hitEntity, true, true, true, true, true, true, false,
+                                   false))
+        CExplosion::AddExplosion(NULL, ped, EXP_TYPE_TINY, colPoint.GetPosition(), 0, true, -1.0f, false);
+}
+
+void ApplyPersistentState(int mask, CPlayerPed *ped)
+{
+    s_state.neverWanted = (mask & 1) != 0;
+    s_state.infiniteSprint = (mask & 2) != 0;
+    s_state.infiniteAmmo = (mask & 4) != 0;
+    s_state.unbreakable = (mask & 8) != 0;
+    s_state.wantedLock = (mask & 16) != 0;
+    s_state.wantedLevel = (mask >> 5) & 7;
+    if (s_state.wantedLevel > 6)
+        s_state.wantedLevel = 6;
+    s_state.superPunch = (mask & (1 << 8)) != 0;
+    s_state.noFallDrown = (mask & (1 << 9)) != 0;
+    s_state.runSpeed = (mask >> 10) & 3;
+    if (s_state.runSpeed > 2)
+        s_state.runSpeed = 0;
+    s_state.freeze = (mask & (1 << 12)) != 0;
+    s_state.freezeHasPos = false;
+    s_state.flyCars = (mask & (1 << 13)) != 0;
+    s_state.lockDoors = (mask & (1 << 14)) != 0;
+    s_state.noReload = (mask & (1 << 15)) != 0;
+    s_state.explosiveBullets = (mask & (1 << 16)) != 0;
+    s_state.rapidFire = (mask & (1 << 17)) != 0;
+    s_state.riot = (mask & (1 << 18)) != 0;
+    s_state.pedDensity = (mask >> 19) & 3;
+    s_state.trafficDensity = (mask >> 21) & 3;
+    s_state.timeSpeed = (mask >> 23) & 3;
+    if (s_state.timeSpeed > 2)
+        s_state.timeSpeed = 1;
+    s_state.healthUp = (mask & (1 << 25)) != 0;
+
+    s_state.airHealth = 0.0f;
+    s_state.lastWeapon = 0;
+    s_state.lastClip = 0;
+    s_state.savedDrowns = ped ? (ped->m_nPedFlags.bDrownsInWater != 0) : true;
+
+    CPopulation::PedDensityMultiplier = s_densityFactors[s_state.pedDensity];
+    CCarCtrl::CarDensityMultiplier = s_densityFactors[s_state.trafficDensity];
+    CTimer::SetTimeScale(s_timeScales[s_state.timeSpeed]);
+}
+
+void DiscardQueue()
+{
+    __atomic_store_n(&s_queueHead, __atomic_load_n(&s_queueTail, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+}
+
 void ResetAll()
 {
     CPlayerPed *ped = FindPlayerPed();
-    if (ped && s_state.god)
-        ped->SetPlayerCanBeDamaged(true);
+    if (ped)
+    {
+        if (s_state.god)
+            ped->SetPlayerCanBeDamaged(true);
+        if (s_state.noFallDrown && s_state.savedDrowns)
+            ped->m_nPedFlags.bDrownsInWater = true;
+    }
+
+    if (s_state.healthUp)
+        SetHealthCap(false, ped);
 
     RestoreUnbreakable();
+    RestoreLockedDoors();
+    SetGameCheat(CCheat::SUPERPUNCH_CHEAT, false);
+    SetGameCheat(CCheat::RIOT_CHEAT, false);
+    SetGameCheat(CCheat::FLYINGCARS_CHEAT, false);
+
     s_state.god = false;
     s_state.neverWanted = false;
     s_state.infiniteSprint = false;
     s_state.infiniteAmmo = false;
     s_state.unbreakable = false;
     s_state.weatherMode = 0;
+    s_state.wantedLock = false;
+    s_state.wantedLevel = 0;
+    s_state.healthUp = false;
+    s_state.superPunch = false;
+    s_state.noFallDrown = false;
+    s_state.runSpeed = 0;
+    s_state.freeze = false;
+    s_state.freezeVehicle = NULL;
+    s_state.freezeHasPos = false;
+    s_state.flyCars = false;
+    s_state.lockDoors = false;
+    s_state.noReload = false;
+    s_state.explosiveBullets = false;
+    s_state.rapidFire = false;
+    s_state.riot = false;
+    s_state.pedDensity = 2;
+    s_state.trafficDensity = 2;
+    s_state.timeSpeed = 1;
+    s_state.airHealth = 0.0f;
+    s_state.lastWeapon = 0;
+    s_state.lastClip = 0;
     s_state.result = CHEAT_RESULT_NONE;
     s_state.sentOnce = false;
     s_state.lastPacked = 0;
+    s_state.lastPacked2 = 0;
 
+    CPopulation::PedDensityMultiplier = 1.0f;
+    CCarCtrl::CarDensityMultiplier = 1.0f;
+    CTimer::SetTimeScale(1.0f);
     CWeather::ReleaseWeather();
 
-    __atomic_store_n(&s_queueHead, __atomic_load_n(&s_queueTail, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+    if (ped && ped->GetWantedLevel() > 0)
+        ped->CheatWantedLevel(WANTED_CLEAN);
 }
 
 void HandleCommand(int command, int arg)
@@ -467,8 +828,12 @@ void HandleCommand(int command, int arg)
 
     case CHEAT_CMD_TOGGLE_NEVER_WANTED:
         s_state.neverWanted = !s_state.neverWanted;
-        if (s_state.neverWanted && ped && ped->GetWantedLevel() > 0)
-            ped->CheatWantedLevel(WANTED_CLEAN);
+        if (s_state.neverWanted)
+        {
+            s_state.wantedLock = false;
+            if (ped && ped->GetWantedLevel() > 0)
+                ped->CheatWantedLevel(WANTED_CLEAN);
+        }
         s_state.result = CHEAT_RESULT_OK;
         break;
 
@@ -645,6 +1010,275 @@ void HandleCommand(int command, int arg)
         s_state.result = CHEAT_RESULT_OK;
         break;
 
+    case CHEAT_CMD_RESET_ALL:
+        ResetAll();
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SET_WANTED:
+        if (arg < 0 || arg > 6)
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        if (ped)
+            ped->CheatWantedLevel(arg);
+        s_state.wantedLevel = arg;
+        s_state.neverWanted = false;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_WANTED_LOCK:
+        s_state.wantedLock = !s_state.wantedLock;
+        if (s_state.wantedLock)
+        {
+            s_state.neverWanted = false;
+            if (ped)
+                s_state.wantedLevel = ped->GetWantedLevel();
+        }
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_HEALTH_CAP:
+        s_state.healthUp = !s_state.healthUp;
+        SetHealthCap(s_state.healthUp, ped);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_SUPER_PUNCH:
+        s_state.superPunch = !s_state.superPunch;
+        SetGameCheat(CCheat::SUPERPUNCH_CHEAT, s_state.superPunch);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_NO_FALL_DROWN:
+        s_state.noFallDrown = !s_state.noFallDrown;
+        if (ped)
+        {
+            if (s_state.noFallDrown)
+            {
+                s_state.savedDrowns = ped->m_nPedFlags.bDrownsInWater != 0;
+                ped->m_nPedFlags.bDrownsInWater = false;
+            }
+            else
+            {
+                ped->m_nPedFlags.bDrownsInWater = s_state.savedDrowns;
+            }
+        }
+        s_state.airHealth = 0.0f;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SET_RUN_SPEED:
+        if (arg < 0 || arg > 2)
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        s_state.runSpeed = arg;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_FREEZE:
+        s_state.freeze = !s_state.freeze;
+        s_state.freezeHasPos = false;
+        if (s_state.freeze)
+        {
+            if (vehicle)
+            {
+                s_state.freezeVehicle = vehicle;
+                s_state.freezePos = vehicle->GetPosition();
+            }
+            else if (ped)
+            {
+                s_state.freezeVehicle = NULL;
+                s_state.freezePos = ped->GetPosition();
+            }
+            else
+            {
+                s_state.freeze = false;
+                break;
+            }
+            s_state.freezeHasPos = true;
+        }
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_FLIP_VEHICLE:
+        if (!vehicle)
+        {
+            s_state.result = CHEAT_RESULT_NO_VEHICLE;
+            break;
+        }
+        FlipVehicle(vehicle);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SPEED_BOOST:
+        if (!vehicle)
+        {
+            s_state.result = CHEAT_RESULT_NO_VEHICLE;
+            break;
+        }
+        BoostVehicle(vehicle);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_HYDRAULIC_JUMP:
+        if (!vehicle)
+        {
+            s_state.result = CHEAT_RESULT_NO_VEHICLE;
+            break;
+        }
+        vehicle->m_vecMoveSpeed.z += 5.0f;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_FLY_CARS:
+        s_state.flyCars = !s_state.flyCars;
+        SetGameCheat(CCheat::FLYINGCARS_CHEAT, s_state.flyCars);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_LOCK_DOORS:
+        if (s_state.lockDoors)
+        {
+            s_state.lockDoors = false;
+            RestoreLockedDoors();
+        }
+        else
+        {
+            if (!vehicle)
+            {
+                s_state.result = CHEAT_RESULT_NO_VEHICLE;
+                break;
+            }
+            s_state.lockDoors = true;
+            ApplyLockedDoors(vehicle);
+        }
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_DELETE_SPAWNED_VEHICLE:
+    {
+        CVehicle *spawned = s_state.spawnedVehicle;
+        if (!spawned || !IsVehiclePointerValid(spawned))
+        {
+            s_state.spawnedVehicle = NULL;
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        if (spawned == vehicle)
+        {
+            s_state.result = CHEAT_RESULT_LEAVE_VEHICLE;
+            break;
+        }
+        if (!spawned->CanBeDeleted())
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        DeleteSpawnedVehicle(vehicle);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+    }
+
+    case CHEAT_CMD_MAX_WEAPON_SKILL:
+        CCheat::WeaponSkillsCheat();
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_NO_RELOAD:
+        s_state.noReload = !s_state.noReload;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_EXPLOSIVE_BULLETS:
+        s_state.explosiveBullets = !s_state.explosiveBullets;
+        s_state.lastWeapon = 0;
+        s_state.lastClip = 0;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_RAPID_FIRE:
+        s_state.rapidFire = !s_state.rapidFire;
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_GIVE_STARTER_KIT:
+        for (int i = 0; i < (int)(sizeof(s_starterKit) / sizeof(s_starterKit[0])); i++)
+            GiveCheatWeapon(ped, (eWeaponType)s_starterKit[i]);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_GIVE_FULL_KIT:
+        CCheat::WeaponCheat1();
+        CCheat::WeaponCheat2();
+        CCheat::WeaponCheat3();
+        GiveCheatWeapon(ped, WEAPONTYPE_MINIGUN);
+        if (ped)
+            FillAmmo(ped);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SET_PED_DENSITY:
+        if (arg < 0 || arg > 3)
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        s_state.pedDensity = arg;
+        CPopulation::PedDensityMultiplier = s_densityFactors[arg];
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SET_TRAFFIC_DENSITY:
+        if (arg < 0 || arg > 3)
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        s_state.trafficDensity = arg;
+        CCarCtrl::CarDensityMultiplier = s_densityFactors[arg];
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_TOGGLE_RIOT:
+        s_state.riot = !s_state.riot;
+        SetGameCheat(CCheat::RIOT_CHEAT, s_state.riot);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_CLEAR_TRAFFIC:
+        ClearTraffic(vehicle);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SET_TIME_SPEED:
+        if (arg < 0 || arg > 2)
+        {
+            s_state.result = CHEAT_RESULT_UNAVAILABLE;
+            break;
+        }
+        s_state.timeSpeed = arg;
+        CTimer::SetTimeScale(s_timeScales[arg]);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SHOW_ALL_MAP_ICONS:
+        RevealMapIcons();
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
+    case CHEAT_CMD_SPAWN_HEALTH_PICKUP:
+        s_state.result = SpawnHealthPickup(ped) ? CHEAT_RESULT_OK : CHEAT_RESULT_SPAWN_FAILED;
+        break;
+
+    case CHEAT_CMD_RESTORE_SAVED:
+        ApplyPersistentState(arg, ped);
+        s_state.result = CHEAT_RESULT_OK;
+        break;
+
     default:
         s_state.result = CHEAT_RESULT_UNAVAILABLE;
         break;
@@ -667,6 +1301,28 @@ void DrainCommands()
 void SendStateIfChanged(bool canOpen, bool inVehicle, int result)
 {
     int hour = CClock::GetGameClockHours() & 0x1F;
+    CPlayerPed *ped = FindPlayerPed();
+    CVehicle *vehicle = FindPlayerVehicle(0);
+
+    int wanted = s_state.wantedLock ? s_state.wantedLevel : (ped ? ped->GetWantedLevel() : 0);
+    if (wanted < 0)
+        wanted = 0;
+    if (wanted > 6)
+        wanted = 6;
+
+    int vehicleHealth = 0;
+    if (vehicle)
+    {
+        float percent = vehicle->m_nHealth * 0.1f;
+        if (percent < 0.0f)
+            percent = 0.0f;
+        if (percent > 100.0f)
+            percent = 100.0f;
+        vehicleHealth = (int)percent;
+    }
+
+    bool hasSpawned = s_state.spawnedVehicle && IsVehiclePointerValid(s_state.spawnedVehicle);
+
     int packed = 0;
     if (canOpen)
         packed |= 1;
@@ -682,16 +1338,54 @@ void SendStateIfChanged(bool canOpen, bool inVehicle, int result)
         packed |= 32;
     if (s_state.unbreakable)
         packed |= 64;
+    if (s_state.wantedLock)
+        packed |= 128;
     packed |= (result & 0xF) << 8;
     packed |= (s_state.weatherMode & 0x1F) << 12;
     packed |= hour << 17;
+    packed |= (wanted & 7) << 22;
+    packed |= (s_state.runSpeed & 3) << 25;
+    if (s_state.freeze)
+        packed |= (int)(1u << 27);
+    if (s_state.superPunch)
+        packed |= (int)(1u << 28);
+    if (s_state.noFallDrown)
+        packed |= (int)(1u << 29);
+    if (s_state.noReload)
+        packed |= (int)(1u << 30);
+    if (s_state.explosiveBullets)
+        packed |= (int)(1u << 31);
 
-    if (s_state.sentOnce && packed == s_state.lastPacked)
-        return;
+    int packed2 = 0;
+    if (s_state.rapidFire)
+        packed2 |= 1;
+    if (s_state.flyCars)
+        packed2 |= 2;
+    if (s_state.lockDoors)
+        packed2 |= 4;
+    if (s_state.riot)
+        packed2 |= 8;
+    packed2 |= (s_state.pedDensity & 3) << 5;
+    packed2 |= (s_state.trafficDensity & 3) << 7;
+    packed2 |= (s_state.timeSpeed & 3) << 9;
+    if (s_state.healthUp)
+        packed2 |= 1 << 11;
+    packed2 |= (vehicleHealth & 0x7F) << 12;
+    if (hasSpawned)
+        packed2 |= 1 << 19;
 
+    bool first = !s_state.sentOnce;
+    if (first || packed != s_state.lastPacked)
+    {
+        s_state.lastPacked = packed;
+        SendState(packed);
+    }
+    if (first || packed2 != s_state.lastPacked2)
+    {
+        s_state.lastPacked2 = packed2;
+        SendState2(packed2);
+    }
     s_state.sentOnce = true;
-    s_state.lastPacked = packed;
-    SendState(packed);
 }
 
 } // namespace
@@ -727,6 +1421,7 @@ extern "C" void PortCheatTick(void)
         if (s_wasEnabled)
         {
             ResetAll();
+            DiscardQueue();
             s_wasEnabled = false;
         }
         return;
@@ -757,6 +1452,33 @@ extern "C" void PortCheatTick(void)
         }
     }
 
+    if (s_state.lockDoors)
+    {
+        if (!playing || menuOpen || cutscene || !vehicle)
+        {
+            s_state.lockDoors = false;
+            RestoreLockedDoors();
+        }
+        else
+        {
+            ApplyLockedDoors(vehicle);
+        }
+    }
+
+    if (s_state.healthUp)
+        KeepHealthCap();
+
+    if (playing)
+    {
+        SetGameCheat(CCheat::SUPERPUNCH_CHEAT, s_state.superPunch);
+        SetGameCheat(CCheat::RIOT_CHEAT, s_state.riot);
+        SetGameCheat(CCheat::FLYINGCARS_CHEAT, s_state.flyCars);
+        CPopulation::PedDensityMultiplier = s_densityFactors[s_state.pedDensity];
+        CCarCtrl::CarDensityMultiplier = s_densityFactors[s_state.trafficDensity];
+        if (s_state.timeSpeed != 1)
+            CTimer::SetTimeScale(s_timeScales[s_state.timeSpeed]);
+    }
+
     if (ped && playing)
     {
         if (s_state.god)
@@ -765,11 +1487,72 @@ extern "C" void PortCheatTick(void)
         if (s_state.neverWanted && ped->GetWantedLevel() > 0)
             ped->CheatWantedLevel(WANTED_CLEAN);
 
+        if (s_state.wantedLock && ped->GetWantedLevel() != s_state.wantedLevel)
+            ped->CheatWantedLevel(s_state.wantedLevel);
+
         if (s_state.infiniteSprint)
             ped->GetPlayerData()->m_fSprintEnergy = CStats::GetFatAndMuscleModifier(STAT_MODIFIER_SPRINT_ENERGY);
 
         if (s_state.infiniteAmmo)
             FillAmmo(ped);
+
+        if (s_state.noFallDrown)
+        {
+            ped->m_nPedFlags.bDrownsInWater = false;
+            if (!vehicle)
+            {
+                if (!ped->GetIsStanding())
+                {
+                    s_state.airHealth = ped->m_nHealth;
+                }
+                else
+                {
+                    if (s_state.airHealth > 0.0f && ped->m_nHealth > 0.0f && ped->m_nHealth < s_state.airHealth)
+                        ped->m_nHealth = s_state.airHealth;
+                    s_state.airHealth = 0.0f;
+                }
+            }
+            else
+            {
+                s_state.airHealth = 0.0f;
+            }
+        }
+
+        CWeapon &weapon = ped->GetWeapon();
+        if (s_state.noReload && weapon.m_eState == WEAPONSTATE_RELOADING &&
+            weapon.m_eWeaponType < WEAPONTYPE_LAST_WEAPONTYPE && weapon.m_nAmmoTotal > 0)
+        {
+            CWeaponInfo *info = CWeaponInfo::GetWeaponInfo(weapon.m_eWeaponType, ped->GetWeaponSkill(weapon.m_eWeaponType));
+            if (info)
+            {
+                int clip = info->GetWeaponAmmo();
+                if (clip > 0)
+                {
+                    weapon.m_nAmmoInClip = clip;
+                    if (weapon.m_nAmmoTotal < clip)
+                        weapon.m_nAmmoTotal = clip;
+                    weapon.m_eState = WEAPONSTATE_READY;
+                    weapon.m_nTimer = 0;
+                }
+            }
+        }
+
+        if (s_state.rapidFire && weapon.m_eWeaponType < WEAPONTYPE_LAST_WEAPONTYPE && weapon.m_nTimer > 0)
+        {
+            CWeaponInfo *info = CWeaponInfo::GetWeaponInfo(weapon.m_eWeaponType, ped->GetWeaponSkill(weapon.m_eWeaponType));
+            if (info && info->GetWeaponFiringRate() > 0)
+            {
+                uint32 limit = CTimer::GetTimeInMilliseconds() + (uint32)(info->GetWeaponFiringRate() / 4);
+                if (weapon.m_nTimer > limit)
+                    weapon.m_nTimer = limit;
+            }
+        }
+
+        if (s_state.explosiveBullets && weapon.m_eWeaponType == s_state.lastWeapon &&
+            weapon.m_nAmmoInClip < s_state.lastClip && s_state.lastClip - weapon.m_nAmmoInClip <= 5)
+            FireExplosiveBullet(ped, weapon);
+        s_state.lastWeapon = weapon.m_eWeaponType;
+        s_state.lastClip = weapon.m_nAmmoInClip;
     }
     else if (s_state.god && ped && menuOpen)
     {
@@ -778,4 +1561,67 @@ extern "C" void PortCheatTick(void)
     }
 
     SendStateIfChanged(playing, vehicle != NULL, result);
+}
+
+// Called once a frame after the game update. It only moves the player for
+// the run speed boost and holds the frozen position.
+extern "C" void PortCheatLateTick(void)
+{
+    if (!__atomic_load_n(&s_enabled, __ATOMIC_ACQUIRE))
+        return;
+    if (s_state.runSpeed == 0 && !s_state.freeze)
+        return;
+
+    CPlayerPed *ped = FindPlayerPed();
+    CVehicle *vehicle = FindPlayerVehicle(0);
+    if (!ped || !IsPlayingNow())
+        return;
+
+    if (!vehicle && s_state.runSpeed > 0 && s_state.runSpeed < 3 && ped->GetIsStanding())
+    {
+        float mult = s_runMultipliers[s_state.runSpeed];
+        if (mult > 1.0f)
+        {
+            float extra = (mult - 1.0f) * CTimer::GetTimeStep();
+            float dx = ped->m_vecCurrentVelocity.x * extra;
+            float dy = ped->m_vecCurrentVelocity.y * extra;
+            if (dx * dx + dy * dy > 0.000001f)
+            {
+                CVector position = ped->GetPosition();
+                position.x += dx;
+                position.y += dy;
+                ped->SetPosition(position);
+            }
+        }
+    }
+
+    if (s_state.freeze)
+    {
+        CPhysical *target = vehicle ? (CPhysical *)vehicle : (CPhysical *)ped;
+        bool changed = !s_state.freezeHasPos;
+        if (vehicle)
+        {
+            if (s_state.freezeVehicle != vehicle)
+                changed = true;
+            if (changed)
+            {
+                s_state.freezeVehicle = vehicle;
+                s_state.freezePos = vehicle->GetPosition();
+                s_state.freezeHasPos = true;
+            }
+        }
+        else
+        {
+            if (s_state.freezeVehicle != NULL)
+                changed = true;
+            if (changed)
+            {
+                s_state.freezeVehicle = NULL;
+                s_state.freezePos = ped->GetPosition();
+                s_state.freezeHasPos = true;
+            }
+        }
+        target->SetPosition(s_state.freezePos);
+        target->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+    }
 }

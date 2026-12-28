@@ -1,6 +1,7 @@
 package mu.alma.gtasa.port;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -40,6 +41,34 @@ public final class CheatMenu {
     private static final int CMD_TOGGLE_UNBREAKABLE = 14;
     private static final int CMD_SET_WEATHER = 15;
     private static final int CMD_SET_HOUR = 16;
+    private static final int CMD_RESET_ALL = 17;
+    private static final int CMD_SET_WANTED = 18;
+    private static final int CMD_TOGGLE_WANTED_LOCK = 19;
+    private static final int CMD_TOGGLE_HEALTH_CAP = 20;
+    private static final int CMD_TOGGLE_SUPER_PUNCH = 21;
+    private static final int CMD_TOGGLE_NO_FALL_DROWN = 22;
+    private static final int CMD_SET_RUN_SPEED = 23;
+    private static final int CMD_TOGGLE_FREEZE = 24;
+    private static final int CMD_FLIP_VEHICLE = 25;
+    private static final int CMD_SPEED_BOOST = 26;
+    private static final int CMD_HYDRAULIC_JUMP = 27;
+    private static final int CMD_TOGGLE_FLY_CARS = 28;
+    private static final int CMD_TOGGLE_LOCK_DOORS = 29;
+    private static final int CMD_DELETE_SPAWNED_VEHICLE = 30;
+    private static final int CMD_MAX_WEAPON_SKILL = 31;
+    private static final int CMD_TOGGLE_NO_RELOAD = 32;
+    private static final int CMD_TOGGLE_EXPLOSIVE_BULLETS = 33;
+    private static final int CMD_TOGGLE_RAPID_FIRE = 34;
+    private static final int CMD_GIVE_STARTER_KIT = 35;
+    private static final int CMD_GIVE_FULL_KIT = 36;
+    private static final int CMD_SET_PED_DENSITY = 37;
+    private static final int CMD_SET_TRAFFIC_DENSITY = 38;
+    private static final int CMD_TOGGLE_RIOT = 39;
+    private static final int CMD_CLEAR_TRAFFIC = 40;
+    private static final int CMD_SET_TIME_SPEED = 41;
+    private static final int CMD_SHOW_ALL_MAP_ICONS = 42;
+    private static final int CMD_SPAWN_HEALTH_PICKUP = 43;
+    private static final int CMD_RESTORE_SAVED = 44;
 
     private static final int RESULT_OK = 1;
     private static final int RESULT_NO_VEHICLE = 2;
@@ -89,11 +118,15 @@ public final class CheatMenu {
     private static final String[] WEATHER_LABELS = {
         "Auto", "Extra sunny", "Sunny", "Cloudy", "Rain", "Storm", "Foggy", "Sandstorm"
     };
+    private static final String[] RUN_SPEED_LABELS = {"Normal", "Fast", "Very fast"};
+    private static final String[] DENSITY_LABELS = {"Off", "Low", "Normal", "High"};
+    private static final String[] TIME_SPEED_LABELS = {"0.5x", "1x", "2x"};
 
     private final Context context;
     private final RelativeLayout parent;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final CheatButton trigger;
+    private final SharedPreferences prefs;
     private final String footerDefault = "Tap outside the panel to close";
     private final Runnable resetFooter = new Runnable() {
         @Override
@@ -124,6 +157,26 @@ public final class CheatMenu {
     private CheatSwatchView[] swatches;
     private CheatButton[] weatherButtons;
     private TextView timeText;
+    private CheatButton wantedLockButton;
+    private CheatButton superPunchButton;
+    private CheatButton healthCapButton;
+    private CheatButton noFallButton;
+    private CheatButton freezeButton;
+    private CheatButton flyCarsButton;
+    private CheatButton lockDoorsButton;
+    private CheatButton deleteSpawnedButton;
+    private CheatButton flipButton;
+    private CheatButton boostButton;
+    private CheatButton hydraulicButton;
+    private CheatButton noReloadButton;
+    private CheatButton explosiveButton;
+    private CheatButton rapidFireButton;
+    private CheatButton riotButton;
+    private TextView wantedText;
+    private TextView runSpeedText;
+    private TextView pedDensityText;
+    private TextView trafficDensityText;
+    private CheatButton[] timeSpeedButtons;
 
     private boolean open;
     private boolean canOpen;
@@ -135,12 +188,35 @@ public final class CheatMenu {
     private boolean unbreakable;
     private int weatherMode;
     private int hour;
+    private boolean wantedLock;
+    private int wantedLevel;
+    private int runSpeed;
+    private boolean freeze;
+    private boolean superPunch;
+    private boolean noFallDrown;
+    private boolean noReload;
+    private boolean explosiveBullets;
+    private boolean rapidFire;
+    private boolean flyCars;
+    private boolean lockDoors;
+    private boolean riot;
+    private boolean healthUp;
+    private int pedDensity = 2;
+    private int trafficDensity = 2;
+    private int timeSpeed = 1;
+    private int vehicleHealth;
+    private boolean hasSpawned;
+    private boolean restored;
+    private boolean restorePending;
+    private int savedMask;
     private int lastCommand;
     private int lastArg;
 
     public CheatMenu(Context context, RelativeLayout parent, boolean fpsVisible) {
         this.context = context;
         this.parent = parent;
+        prefs = context.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE);
+        savedMask = prefs.getInt(LauncherSettings.KEY_CHEAT_STATE, 0);
         Ui.init(context);
         trigger = new CheatButton(context, "Cheats");
         trigger.setStyle(CheatButton.STYLE_SECONDARY);
@@ -183,6 +259,7 @@ public final class CheatMenu {
         infiniteSprint = (value & 16) != 0;
         infiniteAmmo = (value & 32) != 0;
         unbreakable = (value & 64) != 0;
+        wantedLock = (value & 128) != 0;
         int result = (value >> 8) & 0xF;
         weatherMode = (value >> 12) & 0x1F;
         if (weatherMode < 0 || weatherMode > 7)
@@ -190,15 +267,112 @@ public final class CheatMenu {
         hour = (value >> 17) & 0x1F;
         if (hour < 0 || hour > 23)
             hour = 0;
+        wantedLevel = (value >> 22) & 7;
+        if (wantedLevel > 6)
+            wantedLevel = 6;
+        runSpeed = (value >> 25) & 3;
+        if (runSpeed > 2)
+            runSpeed = 0;
+        freeze = (value & (1 << 27)) != 0;
+        superPunch = (value & (1 << 28)) != 0;
+        noFallDrown = (value & (1 << 29)) != 0;
+        noReload = (value & (1 << 30)) != 0;
+        explosiveBullets = (value & (1 << 31)) != 0;
         canOpen = newCanOpen;
+
+        boolean pendingBefore = restorePending;
+        if (canOpen && !restored) {
+            restored = true;
+            int saved = prefs.getInt(LauncherSettings.KEY_CHEAT_STATE, 0);
+            if (saved != 0) {
+                savedMask = saved;
+                restorePending = true;
+                send(CMD_RESTORE_SAVED, saved);
+            }
+        }
 
         if (open && !canOpen) {
             close();
         } else if (open && result != 0) {
             showResult(result);
         }
+        if (pendingBefore && result != 0)
+            restorePending = false;
         updateStateUi();
         trigger.setVisibility((canOpen && !open) ? View.VISIBLE : View.GONE);
+        if (canOpen && !pendingBefore && !restorePending)
+            saveToggles();
+    }
+
+    public void onState2(int value) {
+        rapidFire = (value & 1) != 0;
+        flyCars = (value & 2) != 0;
+        lockDoors = (value & 4) != 0;
+        riot = (value & 8) != 0;
+        pedDensity = (value >> 5) & 3;
+        trafficDensity = (value >> 7) & 3;
+        timeSpeed = (value >> 9) & 3;
+        if (timeSpeed > 2)
+            timeSpeed = 1;
+        healthUp = (value & (1 << 11)) != 0;
+        vehicleHealth = (value >> 12) & 0x7F;
+        if (vehicleHealth > 100)
+            vehicleHealth = 100;
+        hasSpawned = (value & (1 << 19)) != 0;
+        updateStateUi();
+        if (canOpen && !restorePending)
+            saveToggles();
+    }
+
+    private int toggleMask() {
+        int mask = 0;
+        if (neverWanted)
+            mask |= 1;
+        if (infiniteSprint)
+            mask |= 2;
+        if (infiniteAmmo)
+            mask |= 4;
+        if (unbreakable)
+            mask |= 8;
+        if (wantedLock) {
+            mask |= 16;
+            mask |= (wantedLevel & 7) << 5;
+        }
+        if (superPunch)
+            mask |= 1 << 8;
+        if (noFallDrown)
+            mask |= 1 << 9;
+        mask |= (runSpeed & 3) << 10;
+        if (freeze)
+            mask |= 1 << 12;
+        if (flyCars)
+            mask |= 1 << 13;
+        if (lockDoors)
+            mask |= 1 << 14;
+        if (noReload)
+            mask |= 1 << 15;
+        if (explosiveBullets)
+            mask |= 1 << 16;
+        if (rapidFire)
+            mask |= 1 << 17;
+        if (riot)
+            mask |= 1 << 18;
+        mask |= (pedDensity & 3) << 19;
+        mask |= (trafficDensity & 3) << 21;
+        mask |= (timeSpeed & 3) << 23;
+        if (healthUp)
+            mask |= 1 << 25;
+        return mask;
+    }
+
+    private void saveToggles() {
+        if (!canOpen)
+            return;
+        int mask = toggleMask();
+        if (mask == savedMask)
+            return;
+        savedMask = mask;
+        prefs.edit().putInt(LauncherSettings.KEY_CHEAT_STATE, mask).apply();
     }
 
     private int dp(float value) {
@@ -240,6 +414,26 @@ public final class CheatMenu {
         swatches = null;
         weatherButtons = null;
         timeText = null;
+        wantedLockButton = null;
+        superPunchButton = null;
+        healthCapButton = null;
+        noFallButton = null;
+        freezeButton = null;
+        flyCarsButton = null;
+        lockDoorsButton = null;
+        deleteSpawnedButton = null;
+        flipButton = null;
+        boostButton = null;
+        hydraulicButton = null;
+        noReloadButton = null;
+        explosiveButton = null;
+        rapidFireButton = null;
+        riotButton = null;
+        wantedText = null;
+        runSpeedText = null;
+        pedDensityText = null;
+        trafficDensityText = null;
+        timeSpeedButtons = null;
         trigger.setVisibility((canOpen && !open) ? View.VISIBLE : View.GONE);
     }
 
@@ -335,6 +529,90 @@ public final class CheatMenu {
             case CMD_SET_HOUR:
                 message = String.format(Locale.US, "Time set to %02d:00.", hour);
                 break;
+            case CMD_RESET_ALL:
+                message = "All cheats reset.";
+                break;
+            case CMD_SET_WANTED:
+                message = "Wanted level set to " + lastArg + ".";
+                break;
+            case CMD_TOGGLE_WANTED_LOCK:
+                message = wantedLock ? "Wanted level locked." : "Wanted level unlocked.";
+                break;
+            case CMD_TOGGLE_HEALTH_CAP:
+                message = healthUp ? "Health cap raised to 200." : "Health cap back to 100.";
+                break;
+            case CMD_TOGGLE_SUPER_PUNCH:
+                message = superPunch ? "Super punch on." : "Super punch off.";
+                break;
+            case CMD_TOGGLE_NO_FALL_DROWN:
+                message = noFallDrown ? "Fall and drowning protection on." : "Fall and drowning protection off.";
+                break;
+            case CMD_SET_RUN_SPEED:
+                message = "Run speed set to " + RUN_SPEED_LABELS[runSpeed] + ".";
+                break;
+            case CMD_TOGGLE_FREEZE:
+                message = freeze ? "Position frozen." : "Position unfrozen.";
+                break;
+            case CMD_FLIP_VEHICLE:
+                message = "Vehicle flipped upright.";
+                break;
+            case CMD_SPEED_BOOST:
+                message = "Speed boost applied.";
+                break;
+            case CMD_HYDRAULIC_JUMP:
+                message = "Hydraulic jump.";
+                break;
+            case CMD_TOGGLE_FLY_CARS:
+                message = flyCars ? "Flying cars on." : "Flying cars off.";
+                break;
+            case CMD_TOGGLE_LOCK_DOORS:
+                message = lockDoors ? "Doors locked." : "Doors unlocked.";
+                break;
+            case CMD_DELETE_SPAWNED_VEHICLE:
+                message = "Spawned vehicle removed.";
+                break;
+            case CMD_MAX_WEAPON_SKILL:
+                message = "Weapon skill maxed.";
+                break;
+            case CMD_TOGGLE_NO_RELOAD:
+                message = noReload ? "No reload on." : "No reload off.";
+                break;
+            case CMD_TOGGLE_EXPLOSIVE_BULLETS:
+                message = explosiveBullets ? "Explosive bullets on." : "Explosive bullets off.";
+                break;
+            case CMD_TOGGLE_RAPID_FIRE:
+                message = rapidFire ? "Rapid fire on." : "Rapid fire off.";
+                break;
+            case CMD_GIVE_STARTER_KIT:
+                message = "Starter kit added.";
+                break;
+            case CMD_GIVE_FULL_KIT:
+                message = "Full kit added.";
+                break;
+            case CMD_SET_PED_DENSITY:
+                message = "Pedestrians set to " + DENSITY_LABELS[pedDensity] + ".";
+                break;
+            case CMD_SET_TRAFFIC_DENSITY:
+                message = "Traffic set to " + DENSITY_LABELS[trafficDensity] + ".";
+                break;
+            case CMD_TOGGLE_RIOT:
+                message = riot ? "Riot mode on." : "Riot mode off.";
+                break;
+            case CMD_CLEAR_TRAFFIC:
+                message = "Traffic cleared.";
+                break;
+            case CMD_SET_TIME_SPEED:
+                message = "Game speed set to " + TIME_SPEED_LABELS[timeSpeed] + ".";
+                break;
+            case CMD_SHOW_ALL_MAP_ICONS:
+                message = "Map icons revealed.";
+                break;
+            case CMD_SPAWN_HEALTH_PICKUP:
+                message = "Health pickup spawned.";
+                break;
+            case CMD_RESTORE_SAVED:
+                message = "Cheats restored.";
+                break;
             default:
                 message = "Done.";
                 break;
@@ -395,6 +673,14 @@ public final class CheatMenu {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = textView("Cheats", 16f, Ui.SANS_SEMIBOLD, Ui.TEXT_PRIMARY);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CheatButton resetButton = new CheatButton(context, "Reset all");
+        resetButton.setCompact(true);
+        resetButton.setStyle(CheatButton.STYLE_SECONDARY);
+        resetButton.setOnClickListener(v -> send(CMD_RESET_ALL, 0));
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(30f));
+        resetLp.rightMargin = dp(6f);
+        header.addView(resetButton, resetLp);
         CheatButton closeButton = new CheatButton(context, "Close");
         closeButton.setCompact(true);
         closeButton.setStyle(CheatButton.STYLE_SECONDARY);
@@ -511,6 +797,44 @@ public final class CheatMenu {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(32f));
         lp.topMargin = dp(6f);
         column.addView(jetpack, lp);
+
+        addSection(column, "WANTED", dp(8f));
+        wantedText = textView("0 / 6", 14f, Ui.MONO_MEDIUM, Ui.TEXT_PRIMARY);
+        wantedText.setGravity(Gravity.CENTER);
+        CheatButton wantedMinus = new CheatButton(context, "-");
+        wantedMinus.setCompact(true);
+        wantedMinus.setOnClickListener(v -> send(CMD_SET_WANTED, Math.max(0, wantedLevel - 1)));
+        CheatButton wantedPlus = new CheatButton(context, "+");
+        wantedPlus.setCompact(true);
+        wantedPlus.setOnClickListener(v -> send(CMD_SET_WANTED, Math.min(6, wantedLevel + 1)));
+        stepperRow(column, wantedMinus, wantedText, wantedPlus);
+        CheatButton lockBtn = actionButton("Lock wanted", CMD_TOGGLE_WANTED_LOCK, 0);
+        wantedLockButton = lockBtn;
+        CheatButton punchBtn = actionButton("Super punch", CMD_TOGGLE_SUPER_PUNCH, 0);
+        superPunchButton = punchBtn;
+        addButtonRow(column, lockBtn, punchBtn, 32);
+        CheatButton healthBtn = actionButton("Health cap 200", CMD_TOGGLE_HEALTH_CAP, 0);
+        healthCapButton = healthBtn;
+        CheatButton noFallBtn = actionButton("No fall or drown", CMD_TOGGLE_NO_FALL_DROWN, 0);
+        noFallButton = noFallBtn;
+        addButtonRow(column, healthBtn, noFallBtn, 32);
+
+        addSection(column, "RUN SPEED", dp(8f));
+        runSpeedText = textView(RUN_SPEED_LABELS[0], 12.5f, Ui.SANS_SEMIBOLD, Ui.TEXT_PRIMARY);
+        runSpeedText.setGravity(Gravity.CENTER);
+        CheatButton speedMinus = new CheatButton(context, "-");
+        speedMinus.setCompact(true);
+        speedMinus.setOnClickListener(v -> send(CMD_SET_RUN_SPEED, Math.max(0, runSpeed - 1)));
+        CheatButton speedPlus = new CheatButton(context, "+");
+        speedPlus.setCompact(true);
+        speedPlus.setOnClickListener(v -> send(CMD_SET_RUN_SPEED, Math.min(2, runSpeed + 1)));
+        stepperRow(column, speedMinus, runSpeedText, speedPlus);
+        CheatButton freezeBtn = actionButton("Freeze position", CMD_TOGGLE_FREEZE, 0);
+        freezeButton = freezeBtn;
+        LinearLayout.LayoutParams freezeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32f));
+        freezeLp.topMargin = dp(6f);
+        column.addView(freezeBtn, freezeLp);
     }
 
     private void buildVehicleTab(LinearLayout column) {
@@ -580,6 +904,21 @@ public final class CheatMenu {
         CheatButton unbreakableBtn = actionButton("Unbreakable car", CMD_TOGGLE_UNBREAKABLE, 0);
         unbreakableButton = unbreakableBtn;
         addButtonRow(column, repair, unbreakableBtn, 34);
+        CheatButton flipBtn = actionButton("Flip upright", CMD_FLIP_VEHICLE, 0);
+        flipButton = flipBtn;
+        CheatButton boostBtn = actionButton("Speed boost", CMD_SPEED_BOOST, 0);
+        boostButton = boostBtn;
+        addButtonRow(column, flipBtn, boostBtn, 32);
+        CheatButton hydraulicBtn = actionButton("Hydraulic jump", CMD_HYDRAULIC_JUMP, 0);
+        hydraulicButton = hydraulicBtn;
+        CheatButton flyBtn = actionButton("Fly cars", CMD_TOGGLE_FLY_CARS, 0);
+        flyCarsButton = flyBtn;
+        addButtonRow(column, hydraulicBtn, flyBtn, 32);
+        CheatButton lockBtn = actionButton("Lock doors", CMD_TOGGLE_LOCK_DOORS, 0);
+        lockDoorsButton = lockBtn;
+        CheatButton deleteBtn = actionButton("Delete spawned", CMD_DELETE_SPAWNED_VEHICLE, 0);
+        deleteSpawnedButton = deleteBtn;
+        addButtonRow(column, lockBtn, deleteBtn, 32);
     }
 
     private void updateCategoryButtons() {
@@ -610,6 +949,17 @@ public final class CheatMenu {
         CheatButton infinite = actionButton("Infinite ammo", CMD_TOGGLE_INF_AMMO, 0);
         ammoButton = infinite;
         addButtonRow(column, all, infinite, 32);
+        addButtonRow(column, actionButton("Starter kit", CMD_GIVE_STARTER_KIT, 0),
+                actionButton("Full kit", CMD_GIVE_FULL_KIT, 0), 32);
+        CheatButton skillBtn = actionButton("Max weapon skill", CMD_MAX_WEAPON_SKILL, 0);
+        CheatButton noReloadBtn = actionButton("No reload", CMD_TOGGLE_NO_RELOAD, 0);
+        noReloadButton = noReloadBtn;
+        addButtonRow(column, skillBtn, noReloadBtn, 32);
+        CheatButton explosiveBtn = actionButton("Explosive bullets", CMD_TOGGLE_EXPLOSIVE_BULLETS, 0);
+        explosiveButton = explosiveBtn;
+        CheatButton rapidBtn = actionButton("Rapid fire", CMD_TOGGLE_RAPID_FIRE, 0);
+        rapidFireButton = rapidBtn;
+        addButtonRow(column, explosiveBtn, rapidBtn, 32);
         addButtonRow(column,
                 actionButton("Desert Eagle", CMD_GIVE_WEAPON, WEAPON_DESERT_EAGLE),
                 actionButton("Shotgun", CMD_GIVE_WEAPON, WEAPON_SHOTGUN), 32);
@@ -684,6 +1034,67 @@ public final class CheatMenu {
                 lp.leftMargin = dp(4f);
             presetRow.addView(button, lp);
         }
+
+        addSection(column, "POPULATION", dp(8f));
+        pedDensityText = textView(DENSITY_LABELS[pedDensity], 12.5f, Ui.SANS_SEMIBOLD, Ui.TEXT_PRIMARY);
+        pedDensityText.setGravity(Gravity.CENTER);
+        CheatButton pedMinus = new CheatButton(context, "-");
+        pedMinus.setCompact(true);
+        pedMinus.setOnClickListener(v -> send(CMD_SET_PED_DENSITY, Math.max(0, pedDensity - 1)));
+        CheatButton pedPlus = new CheatButton(context, "+");
+        pedPlus.setCompact(true);
+        pedPlus.setOnClickListener(v -> send(CMD_SET_PED_DENSITY, Math.min(3, pedDensity + 1)));
+        stepperRow(column, pedMinus, pedDensityText, pedPlus);
+
+        trafficDensityText = textView(DENSITY_LABELS[trafficDensity], 12.5f, Ui.SANS_SEMIBOLD, Ui.TEXT_PRIMARY);
+        trafficDensityText.setGravity(Gravity.CENTER);
+        CheatButton trafficMinus = new CheatButton(context, "-");
+        trafficMinus.setCompact(true);
+        trafficMinus.setOnClickListener(v -> send(CMD_SET_TRAFFIC_DENSITY, Math.max(0, trafficDensity - 1)));
+        CheatButton trafficPlus = new CheatButton(context, "+");
+        trafficPlus.setCompact(true);
+        trafficPlus.setOnClickListener(v -> send(CMD_SET_TRAFFIC_DENSITY, Math.min(3, trafficDensity + 1)));
+        stepperRow(column, trafficMinus, trafficDensityText, trafficPlus);
+
+        CheatButton riotBtn = actionButton("Riot mode", CMD_TOGGLE_RIOT, 0);
+        riotButton = riotBtn;
+        addButtonRow(column, riotBtn, actionButton("Clear traffic", CMD_CLEAR_TRAFFIC, 0), 32);
+
+        addSection(column, "GAME SPEED", dp(8f));
+        LinearLayout speedRow = new LinearLayout(context);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams speedRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32f));
+        speedRowLp.topMargin = dp(6f);
+        column.addView(speedRow, speedRowLp);
+        timeSpeedButtons = new CheatButton[TIME_SPEED_LABELS.length];
+        for (int i = 0; i < TIME_SPEED_LABELS.length; i++) {
+            final int index = i;
+            CheatButton button = new CheatButton(context, TIME_SPEED_LABELS[i]);
+            button.setCompact(true);
+            button.setOnClickListener(v -> send(CMD_SET_TIME_SPEED, index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0)
+                lp.leftMargin = dp(4f);
+            speedRow.addView(button, lp);
+            timeSpeedButtons[i] = button;
+        }
+        addButtonRow(column,
+                actionButton("Show map icons", CMD_SHOW_ALL_MAP_ICONS, 0),
+                actionButton("Health pickup", CMD_SPAWN_HEALTH_PICKUP, 0), 32);
+    }
+
+    private void stepperRow(LinearLayout column, CheatButton minus, TextView value, CheatButton plus) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34f));
+        rowLp.topMargin = dp(6f);
+        column.addView(row, rowLp);
+        row.addView(minus, new LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(value, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        row.addView(plus, new LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void addSection(LinearLayout column, String text, int extraTop) {
@@ -748,26 +1159,70 @@ public final class CheatMenu {
             sprintButton.setSelected(infiniteSprint);
         if (ammoButton != null)
             ammoButton.setSelected(infiniteAmmo);
+        if (wantedLockButton != null)
+            wantedLockButton.setSelected(wantedLock);
+        if (superPunchButton != null)
+            superPunchButton.setSelected(superPunch);
+        if (healthCapButton != null)
+            healthCapButton.setSelected(healthUp);
+        if (noFallButton != null)
+            noFallButton.setSelected(noFallDrown);
+        if (freezeButton != null)
+            freezeButton.setSelected(freeze);
+        if (wantedText != null)
+            wantedText.setText(String.format(Locale.US, "%d / 6", wantedLevel));
+        if (runSpeedText != null)
+            runSpeedText.setText(RUN_SPEED_LABELS[runSpeed]);
         if (repairButton != null)
             repairButton.setEnabled(inVehicle);
         if (unbreakableButton != null) {
             unbreakableButton.setEnabled(inVehicle);
             unbreakableButton.setSelected(unbreakable);
         }
+        if (flipButton != null)
+            flipButton.setEnabled(inVehicle);
+        if (boostButton != null)
+            boostButton.setEnabled(inVehicle);
+        if (hydraulicButton != null)
+            hydraulicButton.setEnabled(inVehicle);
+        if (flyCarsButton != null)
+            flyCarsButton.setSelected(flyCars);
+        if (lockDoorsButton != null) {
+            lockDoorsButton.setEnabled(inVehicle);
+            lockDoorsButton.setSelected(lockDoors);
+        }
+        if (deleteSpawnedButton != null)
+            deleteSpawnedButton.setEnabled(hasSpawned);
         if (swatches != null) {
             for (CheatSwatchView swatch : swatches)
                 swatch.setEnabled(inVehicle);
         }
         if (vehicleStatus != null) {
             vehicleStatus.setText(inVehicle
-                    ? "You are in a vehicle."
+                    ? String.format(Locale.US, "Vehicle health: %d%%.", vehicleHealth)
                     : "Get in a vehicle to change color and repair.");
         }
+        if (noReloadButton != null)
+            noReloadButton.setSelected(noReload);
+        if (explosiveButton != null)
+            explosiveButton.setSelected(explosiveBullets);
+        if (rapidFireButton != null)
+            rapidFireButton.setSelected(rapidFire);
         if (weatherButtons != null) {
             for (int i = 0; i < weatherButtons.length; i++)
                 weatherButtons[i].setSelected(i == weatherMode);
         }
         if (timeText != null)
             timeText.setText(String.format(Locale.US, "%02d:00", hour));
+        if (pedDensityText != null)
+            pedDensityText.setText(DENSITY_LABELS[pedDensity]);
+        if (trafficDensityText != null)
+            trafficDensityText.setText(DENSITY_LABELS[trafficDensity]);
+        if (riotButton != null)
+            riotButton.setSelected(riot);
+        if (timeSpeedButtons != null) {
+            for (int i = 0; i < timeSpeedButtons.length; i++)
+                timeSpeedButtons[i].setSelected(i == timeSpeed);
+        }
     }
 }
