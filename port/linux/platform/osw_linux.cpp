@@ -1587,12 +1587,16 @@ static void HandleEvent(const PortEvent &event)
     }
 }
 
+extern "C" void PortCheatTick(void);  // platform/cheat_tools.cpp
+
 void MessageLoop()
 {
     PortEvent event;
     PortHangBeat();
     while (PortWindowPollEvent(&event))
         HandleEvent(event);
+
+    PortCheatTick();
 
     // what DirectShow's threads do while a movie plays, and their message to the notify window: MainWndProc's
     // WM_USER + 13

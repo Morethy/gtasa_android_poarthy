@@ -105,6 +105,7 @@ public class GateActivity extends Activity {
     private int resolutionIndex;
     private boolean fullscreen;
     private boolean fpsCounter;
+    private boolean cheatsEnabled;
     private boolean showControls;
     private boolean audio;
     private boolean invertX;
@@ -447,6 +448,7 @@ public class GateActivity extends Activity {
             gameFolderPath = LauncherSettings.DEFAULT_DIR;
         fullscreen = prefs.getBoolean(LauncherSettings.KEY_FULLSCREEN, true);
         fpsCounter = prefs.getBoolean(LauncherSettings.KEY_FPS, true);
+        cheatsEnabled = prefs.getBoolean(LauncherSettings.KEY_CHEATS, false);
         showControls = prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true);
         joystickEnabled = prefs.getBoolean(LauncherSettings.KEY_JOYSTICK, true);
         audio = prefs.getBoolean(LauncherSettings.KEY_AUDIO, true);
@@ -1075,6 +1077,8 @@ public class GateActivity extends Activity {
                 (row, checked) -> fullscreen = checked);
         addToggleRow(content, "FPS counter", "Show frame rate while playing", fpsCounter,
                 (row, checked) -> fpsCounter = checked);
+        addToggleRow(content, "Cheat menu", "Show the Cheats button in game", cheatsEnabled,
+                (row, checked) -> cheatsEnabled = checked);
     }
 
     private void buildDisplayRight(LinearLayout content) {
@@ -1938,6 +1942,7 @@ public class GateActivity extends Activity {
                 .putBoolean(LauncherSettings.KEY_FULLSCREEN, fullscreen)
                 .putString(LauncherSettings.KEY_RENDERER, LauncherSettings.RENDERER)
                 .putBoolean(LauncherSettings.KEY_FPS, fpsCounter)
+                .putBoolean(LauncherSettings.KEY_CHEATS, cheatsEnabled)
                 .putBoolean(LauncherSettings.KEY_CONTROLS, showControls)
                 .putBoolean(LauncherSettings.KEY_JOYSTICK, joystickEnabled)
                 .putBoolean(LauncherSettings.KEY_AUDIO, audio)

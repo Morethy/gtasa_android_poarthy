@@ -50,6 +50,8 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
 
     private TouchControlsView controls;
     private TextView fpsView;
+    private CheatMenu cheatMenu;
+    private boolean cheatsEnabled;
     private LinearLayout missionCard;
     private MissionProgressView missionProgress;
     private final Handler missionHandler = new Handler(Looper.getMainLooper());
@@ -124,6 +126,8 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         SharedPreferences prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
+        cheatsEnabled = prefs.getBoolean(LauncherSettings.KEY_CHEATS, false);
+        nativeSetCheatsEnabled(cheatsEnabled);
         gyroEnabled = prefs.getBoolean(LauncherSettings.KEY_GYRO, false);
         gyroSensitivityX = clampSensitivity(
                 prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_X, 100)) / 100f;
@@ -170,6 +174,9 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             fpsView.setGravity(Gravity.START);
             mLayout.addView(fpsView, params);
         }
+
+        if (mLayout != null && cheatsEnabled)
+            cheatMenu = new CheatMenu(this, (RelativeLayout) mLayout, fpsView != null);
     }
 
     private static int clampSensitivity(int value) {
@@ -306,6 +313,8 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         resumed = false;
         if (controls != null)
             controls.releaseAll();
+        if (cheatMenu != null)
+            cheatMenu.onPause();
         stopGyro();
         pauseMissionCountdown();
         // Before Android destroys the window's surface: the render thread lets go of
@@ -333,6 +342,9 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         stopGyro();
+        if (cheatMenu != null)
+            cheatMenu.destroy();
+        nativeSetCheatsEnabled(false);
         fpsHandler.removeCallbacks(fpsTick);
         missionHandler.removeCallbacks(missionTick);
         super.onDestroy();
@@ -361,6 +373,12 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
                 dismissMissionDialog();
             else
                 showMissionDialog(value >> 1, (value & 1) != 0);
+            return true;
+        }
+        // The game reports the cheat menu state. See platform/cheat_tools.cpp.
+        if (command == COMMAND_USER + 3 && param instanceof Integer) {
+            if (cheatMenu != null)
+                cheatMenu.onState((Integer) param);
             return true;
         }
         return super.onUnhandledMessage(command, param);
@@ -631,6 +649,10 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
 
     private static native void nativeMissionDismiss();
 
+    static native void nativeSetCheatsEnabled(boolean enabled);
+
+    static native void nativeCheatCommand(int command, int arg);
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -644,6 +666,10 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
      */
     @Override
     public void onBackPressed() {
+        if (cheatMenu != null && cheatMenu.isOpen()) {
+            cheatMenu.close();
+            return;
+        }
         SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE);
         SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE);
     }

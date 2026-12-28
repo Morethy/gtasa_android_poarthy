@@ -67,6 +67,10 @@ extern void PortMissionRetry(void);
 extern void PortMissionSkip(void);
 extern void PortMissionDismissPrompt(void);
 
+/* Cheat menu (platform/cheat_tools.cpp). The launcher switch enables it; the overlay sends commands. */
+extern void PortCheatSetEnabled(int enabled);
+extern void PortCheatCommand(int command, int arg);
+
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeSetPaused(JNIEnv *env, jclass clazz, jboolean paused)
 {
     (void)env;
@@ -100,6 +104,22 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeMissionDismiss
     (void)env;
     (void)clazz;
     PortMissionDismissPrompt();
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeSetCheatsEnabled(JNIEnv *env, jclass clazz,
+                                                                                  jboolean enabled)
+{
+    (void)env;
+    (void)clazz;
+    PortCheatSetEnabled(enabled ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeCheatCommand(JNIEnv *env, jclass clazz, jint command,
+                                                                               jint arg)
+{
+    (void)env;
+    (void)clazz;
+    PortCheatCommand((int)command, (int)arg);
 }
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,
