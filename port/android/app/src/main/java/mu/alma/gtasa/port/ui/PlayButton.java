@@ -17,6 +17,7 @@ public final class PlayButton extends PressView {
     public static final int MODE_PLAY = 0;
     public static final int MODE_FIND = 1;
     public static final int MODE_SEARCHING = 2;
+    public static final float CAP_PAD_DP = 6f;
 
     private final Paint fillPaint = Ui.fillPaint(0xFF262626);
     private final Paint borderPaint = Ui.strokePaint(1f, 0xFF444444);
@@ -40,7 +41,7 @@ public final class PlayButton extends PressView {
     public PlayButton(Context context) {
         super(context);
         Ui.init(context);
-        capPad = Ui.dp(6f);
+        capPad = Ui.dp(CAP_PAD_DP);
         setFocusRingColor(Ui.TEXT_PRIMARY);
         setRippleColor(0x00FFFFFF);
         setContentDescription("Play");
@@ -154,33 +155,71 @@ public final class PlayButton extends PressView {
 
     private void buildSnowCap(float w, float t, float ch) {
         snowCap.reset();
-        snowCap.moveTo(w * 0.045f, t + ch * 0.080f);
-        snowCap.cubicTo(w * 0.060f, t - ch * 0.040f, w * 0.120f, t - ch * 0.020f,
-                w * 0.220f, t - ch * 0.035f);
-        snowCap.cubicTo(w * 0.340f, t - ch * 0.055f, w * 0.400f, t - ch * 0.005f,
-                w * 0.470f, t - ch * 0.020f);
-        snowCap.cubicTo(w * 0.580f, t - ch * 0.050f, w * 0.680f, t - ch * 0.010f,
-                w * 0.780f, t - ch * 0.025f);
-        snowCap.cubicTo(w * 0.870f, t - ch * 0.045f, w * 0.940f, t - ch * 0.005f,
-                w * 0.965f, t + ch * 0.090f);
-        snowCap.cubicTo(w * 0.930f, t + ch * 0.100f, w * 0.880f, t + ch * 0.065f,
-                w * 0.830f, t + ch * 0.080f);
-        snowCap.cubicTo(w * 0.750f, t + ch * 0.070f, w * 0.660f, t + ch * 0.120f,
-                w * 0.580f, t + ch * 0.090f);
-        snowCap.cubicTo(w * 0.520f, t + ch * 0.070f, w * 0.500f, t + ch * 0.085f,
-                w * 0.490f, t + ch * 0.140f);
-        snowCap.cubicTo(w * 0.475f, t + ch * 0.185f, w * 0.445f, t + ch * 0.190f,
-                w * 0.435f, t + ch * 0.120f);
-        snowCap.cubicTo(w * 0.430f, t + ch * 0.090f, w * 0.420f, t + ch * 0.070f,
-                w * 0.380f, t + ch * 0.065f);
-        snowCap.cubicTo(w * 0.300f, t + ch * 0.075f, w * 0.240f, t + ch * 0.090f,
-                w * 0.180f, t + ch * 0.075f);
-        snowCap.cubicTo(w * 0.155f, t + ch * 0.065f, w * 0.150f, t + ch * 0.100f,
-                w * 0.135f, t + ch * 0.135f);
-        snowCap.cubicTo(w * 0.120f, t + ch * 0.180f, w * 0.090f, t + ch * 0.180f,
-                w * 0.085f, t + ch * 0.110f);
-        snowCap.cubicTo(w * 0.080f, t + ch * 0.085f, w * 0.060f, t + ch * 0.085f,
-                w * 0.045f, t + ch * 0.080f);
+        // Snow sits on the card top and wraps over both rounded corners.
+        // X is a fraction of card width; Y is a fraction of card height from the top.
+        snowCap.moveTo(w * 0.019f, t + ch * 0.241f);
+        snowCap.cubicTo(w * 0.035f, t + ch * 0.135f, w * 0.085f, t + ch * 0.020f,
+                w * 0.156f, t + ch * 0.018f);
+        snowCap.cubicTo(w * 0.230f, t + ch * 0.010f, w * 0.290f, t + ch * 0.000f,
+                w * 0.344f, t - ch * 0.023f);
+        snowCap.cubicTo(w * 0.400f, t - ch * 0.020f, w * 0.460f, t + ch * 0.025f,
+                w * 0.500f, t + ch * 0.005f);
+        snowCap.cubicTo(w * 0.540f, t - ch * 0.010f, w * 0.570f, t - ch * 0.023f,
+                w * 0.594f, t - ch * 0.023f);
+        snowCap.cubicTo(w * 0.640f, t - ch * 0.023f, w * 0.680f, t - ch * 0.010f,
+                w * 0.719f, t + ch * 0.009f);
+        snowCap.cubicTo(w * 0.745f, t + ch * 0.020f, w * 0.770f, t + ch * 0.010f,
+                w * 0.800f, t + ch * 0.014f);
+        snowCap.cubicTo(w * 0.860f, t + ch * 0.020f, w * 0.900f, t + ch * 0.050f,
+                w * 0.9375f, t + ch * 0.118f);
+        snowCap.cubicTo(w * 0.955f, t + ch * 0.155f, w * 0.972f, t + ch * 0.200f,
+                w * 0.984f, t + ch * 0.259f);
+        snowCap.cubicTo(w * 0.980f, t + ch * 0.280f, w * 0.970f, t + ch * 0.298f,
+                w * 0.958f, t + ch * 0.288f);
+        snowCap.cubicTo(w * 0.942f, t + ch * 0.268f, w * 0.928f, t + ch * 0.215f,
+                w * 0.906f, t + ch * 0.173f);
+        snowCap.cubicTo(w * 0.888f, t + ch * 0.155f, w * 0.870f, t + ch * 0.150f,
+                w * 0.844f, t + ch * 0.141f);
+        snowCap.cubicTo(w * 0.825f, t + ch * 0.136f, w * 0.805f, t + ch * 0.136f,
+                w * 0.781f, t + ch * 0.123f);
+        snowCap.cubicTo(w * 0.765f, t + ch * 0.116f, w * 0.742f, t + ch * 0.112f,
+                w * 0.719f, t + ch * 0.114f);
+        snowCap.cubicTo(w * 0.700f, t + ch * 0.112f, w * 0.675f, t + ch * 0.113f,
+                w * 0.656f, t + ch * 0.118f);
+        snowCap.cubicTo(w * 0.630f, t + ch * 0.128f, w * 0.618f, t + ch * 0.160f,
+                w * 0.609f, t + ch * 0.195f);
+        snowCap.cubicTo(w * 0.602f, t + ch * 0.222f, w * 0.588f, t + ch * 0.235f,
+                w * 0.578f, t + ch * 0.214f);
+        snowCap.cubicTo(w * 0.566f, t + ch * 0.180f, w * 0.558f, t + ch * 0.148f,
+                w * 0.547f, t + ch * 0.127f);
+        snowCap.cubicTo(w * 0.530f, t + ch * 0.112f, w * 0.505f, t + ch * 0.109f,
+                w * 0.484f, t + ch * 0.109f);
+        snowCap.cubicTo(w * 0.460f, t + ch * 0.109f, w * 0.445f, t + ch * 0.114f,
+                w * 0.406f, t + ch * 0.118f);
+        snowCap.cubicTo(w * 0.380f, t + ch * 0.120f, w * 0.365f, t + ch * 0.123f,
+                w * 0.344f, t + ch * 0.123f);
+        snowCap.cubicTo(w * 0.315f, t + ch * 0.123f, w * 0.295f, t + ch * 0.115f,
+                w * 0.281f, t + ch * 0.114f);
+        snowCap.cubicTo(w * 0.267f, t + ch * 0.114f, w * 0.258f, t + ch * 0.118f,
+                w * 0.250f, t + ch * 0.127f);
+        snowCap.cubicTo(w * 0.238f, t + ch * 0.140f, w * 0.232f, t + ch * 0.155f,
+                w * 0.219f, t + ch * 0.245f);
+        snowCap.cubicTo(w * 0.214f, t + ch * 0.257f, w * 0.203f, t + ch * 0.257f,
+                w * 0.198f, t + ch * 0.235f);
+        snowCap.cubicTo(w * 0.191f, t + ch * 0.210f, w * 0.190f, t + ch * 0.190f,
+                w * 0.1875f, t + ch * 0.186f);
+        snowCap.cubicTo(w * 0.178f, t + ch * 0.160f, w * 0.168f, t + ch * 0.145f,
+                w * 0.156f, t + ch * 0.145f);
+        snowCap.cubicTo(w * 0.140f, t + ch * 0.145f, w * 0.132f, t + ch * 0.150f,
+                w * 0.125f, t + ch * 0.155f);
+        snowCap.cubicTo(w * 0.108f, t + ch * 0.163f, w * 0.092f, t + ch * 0.178f,
+                w * 0.078f, t + ch * 0.191f);
+        snowCap.cubicTo(w * 0.062f, t + ch * 0.207f, w * 0.050f, t + ch * 0.235f,
+                w * 0.041f, t + ch * 0.286f);
+        snowCap.cubicTo(w * 0.038f, t + ch * 0.294f, w * 0.032f, t + ch * 0.294f,
+                w * 0.027f, t + ch * 0.279f);
+        snowCap.cubicTo(w * 0.023f, t + ch * 0.265f, w * 0.020f, t + ch * 0.250f,
+                w * 0.019f, t + ch * 0.241f);
         snowCap.close();
     }
 

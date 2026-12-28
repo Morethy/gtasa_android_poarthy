@@ -72,8 +72,9 @@ public final class MainFilesView extends ViewGroup {
         float statusTop = top + topOffset + cardH + gap + chipH + Ui.dp(2f);
         int statusMaxH = Math.max(0, bottom - Math.round(statusTop));
 
+        int capPad = Math.round(Ui.dp(PlayButton.CAP_PAD_DP));
         play.measure(MeasureSpec.makeMeasureSpec(Math.round(cardW), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(Math.round(cardH), MeasureSpec.EXACTLY));
+                MeasureSpec.makeMeasureSpec(Math.round(cardH) + capPad, MeasureSpec.EXACTLY));
         int chipMax = Math.round(Math.min(width * 0.84f, Ui.dp(430f)));
         chip.measure(MeasureSpec.makeMeasureSpec(chipMax, MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(Math.round(chipH), MeasureSpec.EXACTLY));
@@ -92,7 +93,8 @@ public final class MainFilesView extends ViewGroup {
         int top = resolvedPanelTop();
         int bottom = resolvedBottomLimit();
         int contentH = Math.max(1, bottom - top);
-        float cardH = play.getMeasuredHeight();
+        int capPad = Math.round(Ui.dp(PlayButton.CAP_PAD_DP));
+        float cardH = Math.max(0, play.getMeasuredHeight() - capPad);
         float cardW = play.getMeasuredWidth();
         float topOffset = contentH * 0.29f;
         float gap = contentH * (contentH < Ui.dp(235f) ? 0.030f : 0.045f);
@@ -100,7 +102,8 @@ public final class MainFilesView extends ViewGroup {
 
         int cardLeft = Math.round((width - cardW) * 0.5f);
         int cardTop = Math.round(top + topOffset);
-        play.layout(cardLeft, cardTop, Math.round(cardLeft + cardW), Math.round(cardTop + cardH));
+        play.layout(cardLeft, cardTop - capPad, Math.round(cardLeft + cardW),
+                cardTop + Math.round(cardH));
 
         int chipW = chip.getMeasuredWidth();
         int chipLeft = Math.round((width - chipW) * 0.5f);
