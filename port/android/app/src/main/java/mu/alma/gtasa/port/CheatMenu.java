@@ -194,11 +194,10 @@ public final class CheatMenu {
 
         if (open && !canOpen) {
             close();
-        } else if (open) {
-            updateStateUi();
-            if (result != 0)
-                showResult(result);
+        } else if (open && result != 0) {
+            showResult(result);
         }
+        updateStateUi();
         trigger.setVisibility((canOpen && !open) ? View.VISIBLE : View.GONE);
     }
 
