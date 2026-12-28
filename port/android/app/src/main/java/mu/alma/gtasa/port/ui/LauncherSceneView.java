@@ -9,8 +9,6 @@ import android.graphics.Picture;
 import android.graphics.RectF;
 import android.view.View;
 
-import java.util.Random;
-
 /**
  * Vector night scene for the launcher. Each state is recorded once into a
  * Picture and then replayed without rebuilding paths.
@@ -26,65 +24,9 @@ public final class LauncherSceneView extends View {
     private static final float GROUND_TOP = 0.786f;
     private static final float GROUND_BOTTOM = 0.832f;
 
-    private static final float[] STAR_X;
-    private static final float[] STAR_Y;
-    private static final float[] STAR_D;
-    private static final float[] STAR_A;
     private static final Building[] BUILDINGS;
 
     static {
-        float[] fixed = {
-                0.3073f, 0.0435f, 8f, 0.36f, 0.5024f, 0.0553f, 6f, 0.30f,
-                0.1649f, 0.0664f, 6f, 0.30f, 0.6622f, 0.0718f, 8f, 0.36f,
-                0.3875f, 0.0880f, 5f, 0.25f, 0.2349f, 0.1022f, 14f, 0.42f,
-                0.5954f, 0.1000f, 9f, 0.38f, 0.3971f, 0.0991f, 4f, 0.22f,
-                0.3541f, 0.1084f, 9f, 0.36f, 0.7371f, 0.1157f, 4f, 0.22f,
-                0.6729f, 0.1176f, 4f, 0.22f, 0.2879f, 0.1509f, 4f, 0.22f,
-                0.6021f, 0.1556f, 5f, 0.25f, 0.4487f, 0.1598f, 8f, 0.34f,
-                0.6112f, 0.1765f, 8f, 0.34f, 0.5367f, 0.1939f, 6f, 0.28f,
-                0.1938f, 0.2102f, 4f, 0.22f, 0.0262f, 0.2185f, 5f, 0.25f,
-                0.6915f, 0.2201f, 6f, 0.28f, 0.4612f, 0.2315f, 5f, 0.25f,
-                0.0746f, 0.2380f, 4f, 0.22f, 0.9272f, 0.2773f, 8f, 0.36f,
-                0.1267f, 0.2917f, 13f, 0.42f, 0.1473f, 0.3000f, 7f, 0.32f,
-                0.1663f, 0.3148f, 5f, 0.25f, 0.0163f, 0.3269f, 12f, 0.40f,
-                0.2117f, 0.3343f, 9f, 0.36f, 0.0942f, 0.3398f, 5f, 0.25f,
-                0.8267f, 0.3694f, 5f, 0.25f, 0.7614f, 0.4102f, 8f, 0.34f,
-                0.3271f, 0.4157f, 4f, 0.22f, 0.7772f, 0.4372f, 13f, 0.42f,
-                0.1106f, 0.4484f, 10f, 0.38f, 0.9062f, 0.4481f, 9f, 0.36f,
-                0.7469f, 0.4843f, 8f, 0.34f, 0.6554f, 0.5056f, 9f, 0.36f,
-                0.9879f, 0.5102f, 4f, 0.22f, 0.6726f, 0.5293f, 6f, 0.28f,
-                0.8017f, 0.5583f, 5f, 0.25f, 0.2882f, 0.5627f, 6f, 0.28f,
-                0.9377f, 0.5630f, 6f, 0.28f, 0.0430f, 0.3880f, 9f, 0.36f,
-                0.9530f, 0.3420f, 11f, 0.40f, 0.7000f, 0.3480f, 7f, 0.32f,
-                0.2380f, 0.3850f, 10f, 0.38f, 0.8380f, 0.5120f, 7f, 0.32f,
-                0.1840f, 0.4780f, 8f, 0.34f, 0.4020f, 0.2800f, 7f, 0.32f,
-                0.5850f, 0.2650f, 10f, 0.38f, 0.4980f, 0.3210f, 5f, 0.25f,
-                0.0800f, 0.1350f, 10f, 0.38f, 0.9050f, 0.0900f, 7f, 0.32f,
-                0.7050f, 0.0600f, 5f, 0.25f, 0.2600f, 0.1900f, 8f, 0.34f,
-                0.8100f, 0.2200f, 5f, 0.25f, 0.3600f, 0.2380f, 4f, 0.22f,
-                0.4500f, 0.0700f, 10f, 0.38f, 0.5450f, 0.1250f, 4f, 0.22f,
-                0.0300f, 0.5580f, 6f, 0.28f, 0.9820f, 0.4300f, 8f, 0.34f
-        };
-        int fixedCount = fixed.length / 4;
-        int extraCount = 42;
-        STAR_X = new float[fixedCount + extraCount];
-        STAR_Y = new float[fixedCount + extraCount];
-        STAR_D = new float[fixedCount + extraCount];
-        STAR_A = new float[fixedCount + extraCount];
-        for (int i = 0; i < fixedCount; i++) {
-            STAR_X[i] = fixed[i * 4];
-            STAR_Y[i] = fixed[i * 4 + 1];
-            STAR_D[i] = fixed[i * 4 + 2];
-            STAR_A[i] = fixed[i * 4 + 3];
-        }
-        Random random = new Random(0x5A17C0DEL);
-        for (int i = fixedCount; i < STAR_X.length; i++) {
-            STAR_X[i] = random.nextFloat();
-            STAR_Y[i] = 0.012f + random.nextFloat() * 0.60f;
-            STAR_D[i] = 3.5f + random.nextFloat() * 6.5f;
-            STAR_A[i] = 0.20f + random.nextFloat() * 0.28f;
-        }
-
         BUILDINGS = new Building[]{
                 b(0.036f, 0.064f, 0.704f, 0x262626, 2, 3),
                 b(0.060f, 0.098f, 0.652f, 0x2A2A2A, 2, 4),
@@ -131,7 +73,6 @@ public final class LauncherSceneView extends View {
     private final Paint fillPaint = Ui.fillPaint(Ui.BG);
     private final Paint linePaint = Ui.strokePaint(1f, Ui.PANEL_TOP_LINE);
     private final Paint titlePaint = Ui.textPaint(44f, Ui.TEXT_PRIMARY, Ui.SANS_REGULAR);
-    private final Paint starPaint = Ui.fillPaint(Ui.SCENE_STAR);
     private final Paint snowPaint = Ui.fillPaint(Ui.SNOW_GROUND);
     private final Paint dimWindowPaint = Ui.fillPaint(0xFF4B4B4B);
     private final Paint litWindowPaint = Ui.fillPaint(0xFFDEDEDE);
@@ -269,7 +210,6 @@ public final class LauncherSceneView extends View {
         panelPaint.setColor(Ui.PANEL);
         c.drawPath(panelPath, panelPaint);
 
-        drawStars(c, w, h);
         panelLine.reset();
         panelLine.moveTo(radius, top + linePaint.getStrokeWidth() * 0.5f);
         panelLine.lineTo(wf - radius, top + linePaint.getStrokeWidth() * 0.5f);
@@ -299,22 +239,6 @@ public final class LauncherSceneView extends View {
         drawSnowGround(c, w, h);
         drawTitle(c, w, h, top, TITLES[sceneState]);
         return capture(picture);
-    }
-
-    private void drawStars(Canvas c, int w, int h) {
-        float wf = w;
-        float hf = h;
-        float unit = Math.min(wf, hf) / 1080f;
-        for (int i = 0; i < STAR_X.length; i++) {
-            float x = STAR_X[i] * wf;
-            float y = STAR_Y[i] * hf;
-            float r = Math.max(0.8f, STAR_D[i] * unit * 0.5f);
-            if (x < r || x > wf - r)
-                continue;
-            // The upper area above the panel and the panel body both show stars.
-            starPaint.setColor(Ui.withAlpha(Ui.SCENE_STAR, STAR_A[i]));
-            c.drawCircle(x, y, r, starPaint);
-        }
     }
 
     private void drawMoon(Canvas c, int w, int h) {

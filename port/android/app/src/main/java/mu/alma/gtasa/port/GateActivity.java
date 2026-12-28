@@ -69,8 +69,7 @@ import mu.alma.gtasa.port.ui.MenuRow;
 import mu.alma.gtasa.port.ui.OptionRow;
 import mu.alma.gtasa.port.ui.PathBoxView;
 import mu.alma.gtasa.port.ui.PlayButton;
-import mu.alma.gtasa.port.ui.SelectorRow;
-import mu.alma.gtasa.port.ui.SettingsPage;
+import mu.alma.gtasa.port.ui.SegmentedSelector;
 import mu.alma.gtasa.port.ui.SliderView;
 import mu.alma.gtasa.port.ui.SnowfallView;
 import mu.alma.gtasa.port.ui.ToggleRow;
@@ -144,6 +143,11 @@ public class GateActivity extends Activity {
     private PlayButton playButton;
     private LauncherToast toast;
 
+    private PathBoxView pathBox;
+    private TextView filesReadyHeader;
+    private ChecklistRow checkFiles;
+    private ChecklistRow checkStorage;
+    private ChecklistRow checkUnmodded;
     private ValueRow resolutionRow;
 
     private int previewUiState = -1;
@@ -752,17 +756,7 @@ public class GateActivity extends Activity {
     private View buildPage(int tab) {
         if (tab == TAB_FILES)
             return buildFilesPage();
-        if (tab == TAB_DISPLAY)
-            return buildDisplayPage();
-        if (tab == TAB_GRAPHICS)
-            return buildGraphicsPage();
-        if (tab == TAB_SAVES_MUSIC)
-            return buildSavesMusicPage();
-        if (tab == TAB_AUDIO)
-            return buildAudioPage();
-        if (tab == TAB_TOUCH)
-            return buildTouchPage();
-        return buildCommunityPage();
+        return buildLegacyPage(tab);
     }
 
     private View buildFilesPage() {
@@ -793,151 +787,25 @@ public class GateActivity extends Activity {
         return filesView;
     }
 
-    private View buildDisplayPage() {
-        SettingsPage page = new SettingsPage(this, "Display", "Screen output and frame rate.");
-        LinearLayout screenCard = page.addCardSection("Screen", null);
-        resolutionRow = new ValueRow(this, "Resolution",
-                "Output size for the next launch", resolutionSizeText());
-        resolutionRow.setOnClickListener(v -> showResolutionDialog());
-        screenCard.addView(resolutionRow, matchWrap());
-        addToggleRow(screenCard, "Fullscreen", "Fill the display when the game starts", fullscreen,
-                (row, checked) -> fullscreen = checked);
-        addToggleRow(screenCard, "FPS counter", "Show frame rate while playing", fpsCounter,
-                (row, checked) -> fpsCounter = checked);
-
-        LinearLayout infoCard = page.addCardSection("Display info", null);
-        infoCard.addView(new InfoRow(this, "Native display", "Physical screen size",
-                nativeWidth + " x " + nativeHeight), matchWrap());
-        infoCard.addView(new InfoRow(this, "Graphics driver",
-                "System driver, no Vulkan", "OpenGL ES 2"), matchWrap());
-        page.addNote("Resolution and fullscreen changes are applied the next time you tap Play.");
-        return settingsScroll(page);
-    }
-
-    private View buildGraphicsPage() {
-        SettingsPage page = new SettingsPage(this, "Graphics",
-                "Renderer, shadows and image quality.");
-        LinearLayout card = page.addCardSection("Renderer", null);
-        card.addView(new InfoRow(this, "Driver", "OpenGL ES 2 (system driver)", "GLES2"),
-                matchWrap());
-        SelectorRow shadowsRow = new SelectorRow(this, "Shadows",
-                "Ground shadow quality and update rate",
-                new String[]{"LOW (DEFAULT)", "OFF", "HIGH"}, shadowsIndex);
-        shadowsRow.setOnSelectedListener(index -> shadowsIndex = index);
-        card.addView(shadowsRow, matchWrap());
-        page.addNote("This build carries the GL ES 2 renderer. Vulkan is not compiled in.");
-        page.addNote("Low draws the object, tree and light shadows but skips the map's baked "
-                + "ones, keeps 8 real-time casters instead of 16 and updates them every other "
-                + "frame. Off removes ground shadows entirely for the most frames; High is "
-                + "the PC path.");
-        return settingsScroll(page);
-    }
-
-    private View settingsScroll(SettingsPage page) {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setClipToPadding(true);
-        scroll.addView(page, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return scroll;
-    }
-
-    private View buildSavesMusicPage() {
-        SettingsPage page = new SettingsPage(this, "Saves and music",
-                "Saved games and custom radio tracks.");
-        LinearLayout savesCard = page.addCardSection("Save files", null);
-        addActionRow(savesCard, Icons.Icon.FOLDER, "Save folder",
-                "Open the folder that holds your saves", this::showSaveFolder);
-        addActionRow(savesCard, Icons.Icon.DOWNLOAD, "Import saves",
-                "Bring saves into the game", this::importSaves);
-        addActionRow(savesCard, Icons.Icon.UPLOAD, "Export saves",
-                "Copy your saves out as a backup", this::exportSaves);
-
-        LinearLayout musicCard = page.addCardSection("Music", "User tracks");
-        addActionRow(musicCard, Icons.Icon.PLUS, "Add music",
-                "Add your own tracks", this::addMusic);
-        addActionRow(musicCard, Icons.Icon.FOLDER, "Music folder",
-                "Open your user tracks", this::showMusicFolder);
-        return settingsScroll(page);
-    }
-
-    private View buildAudioPage() {
-        SettingsPage page = new SettingsPage(this, "Audio", "Game audio output.");
-        LinearLayout card = page.addCardSection("Sound", null);
-        addToggleRow(card, "Sound", "Game audio output", audio,
-                (row, checked) -> audio = checked);
-        page.addNote("Turn Sound off if the game freezes while a cutscene or the radio loads: "
-                + "the audio engine then runs silently instead of waiting on the output.");
-        return settingsScroll(page);
-    }
-
-    private View buildTouchPage() {
-        SettingsPage page = new SettingsPage(this, "Touch controls",
-                "On-screen buttons, joystick and gyro aiming.");
-        LinearLayout controlsCard = page.addCardSection("Controls", null);
-        addToggleRow(controlsCard, "On-screen controls",
-                "Draw the keyboard and mouse buttons over the game", showControls,
-                (row, checked) -> showControls = checked);
-        joystickRow = addToggleRow(controlsCard, "Joystick",
-                "Show the analog joystick on screen", joystickEnabled,
-                (row, checked) -> joystickEnabled = checked);
-        SliderView sensitivity = new SliderView(this, "Screen touch sensitivity",
-                "Camera drag speed when touching the screen", 30, 250, lookSensitivity, 1, "%");
-        sensitivity.setOnValueChangedListener((view, value) -> lookSensitivity = value);
-        controlsCard.addView(sensitivity, matchWrap());
-        addToggleRow(controlsCard, "Invert camera left/right", "Reverse horizontal camera drag",
-                invertX, (row, checked) -> invertX = checked);
-        addToggleRow(controlsCard, "Invert camera up/down", "Reverse vertical camera drag",
-                invertY, (row, checked) -> invertY = checked);
-        page.addNote("Buttons send real PC keys and mouse actions: a button named F sends the F "
-                + "key, and in-game help shows PC key names. Drag on empty screen to turn the "
-                + "camera, or drag from a mouse button while it stays held. The optional joystick "
-                + "adds analog movement on the left stick. A paired controller works too.");
-
-        LinearLayout gyroCard = page.addCardSection("Gyroscope aim", null);
-        addToggleRow(gyroCard, "Gyro aiming", "Tilt the phone to aim while holding aim",
-                gyroAim, (row, checked) -> gyroAim = checked);
-        SliderView gyroX = new SliderView(this, "Gyro horizontal sensitivity",
-                "Turn speed for tilting left or right", 30, 250, gyroSensitivityX, 1, "%");
-        gyroX.setOnValueChangedListener((view, value) -> gyroSensitivityX = value);
-        gyroCard.addView(gyroX, matchWrap());
-        SliderView gyroY = new SliderView(this, "Gyro vertical sensitivity",
-                "Turn speed for tilting up or down", 30, 250, gyroSensitivityY, 1, "%");
-        gyroY.setOnValueChangedListener((view, value) -> gyroSensitivityY = value);
-        gyroCard.addView(gyroY, matchWrap());
-        addToggleRow(gyroCard, "Invert gyro left/right", "Reverse horizontal gyro aim",
-                gyroInvertX, (row, checked) -> gyroInvertX = checked);
-        addToggleRow(gyroCard, "Invert gyro up/down", "Reverse vertical gyro aim",
-                gyroInvertY, (row, checked) -> gyroInvertY = checked);
-
-        LinearLayout editorCard = page.addCardSection("Layout editor", null);
-        addActionRow(editorCard, Icons.Icon.PENCIL, "Edit Layout",
-                "Move, resize and rename every button", this::showLayoutEditor);
-        page.addNote("Open the layout editor to move and resize every button, change its name, "
-                + "size, opacity and mode, choose the situations where it shows, and add any PC "
-                + "key or mouse action. The saved layout is used by the game the next time it "
-                + "starts.");
-        return settingsScroll(page);
-    }
-
-    private View buildCommunityPage() {
-        SettingsPage page = new SettingsPage(this, "Community",
-                "Help, updates and build details.");
-        LinearLayout communityCard = page.addCardSection("Community", null);
-        addSelfTestEntry(communityCard);
-        addActionRow(communityCard, Icons.Icon.CHAT, "Join the official Discord",
-                "Updates, new builds and support", this::openDiscord);
-        addActionRow(communityCard, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
-                "Copy the latest game log to the clipboard", this::copyLog);
-
-        LinearLayout aboutCard = page.addCardSection("About", null);
-        aboutCard.addView(new InfoRow(this, "Build", null, installedVersion()), matchWrap());
-        aboutCard.addView(new InfoRow(this, "Renderer", null, "OpenGL ES 2"), matchWrap());
-        page.addNote("Uses your own copy of GTA San Andreas v1.0. The APK ships no game files.");
-        page.addNote("Support and updates: discord.gg/q7F2nTwqey");
-        return settingsScroll(page);
+    private View buildLegacyPage(int tab) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipToPadding(true);
+        View left = buildLeftContent(tab);
+        View right = buildRightContent(tab);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f);
+        leftLp.setMarginEnd(Ui.dpi(18f));
+        row.addView(left, leftLp);
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.DIVIDER);
+        row.addView(divider, new LinearLayout.LayoutParams(
+                Math.max(1, Ui.dpi(1f)), ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f);
+        rightLp.setMarginStart(Ui.dpi(18f));
+        row.addView(right, rightLp);
+        return row;
     }
 
     private void addSelfTestEntry(LinearLayout content) {
@@ -955,6 +823,11 @@ public class GateActivity extends Activity {
     }
 
     private void clearTabFields() {
+        pathBox = null;
+        filesReadyHeader = null;
+        checkFiles = null;
+        checkStorage = null;
+        checkUnmodded = null;
         resolutionRow = null;
         filesView = null;
         folderChip = null;
@@ -993,9 +866,78 @@ public class GateActivity extends Activity {
         }).start();
     }
 
+    private LinearLayout newColumnContent() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, Ui.dpi(8f));
+        return content;
+    }
+
+    private View wrapInScroll(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(true);
+        scroll.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
     private LinearLayout.LayoutParams matchWrap() {
         return new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private TextView sectionLabel(String text, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTypeface(Ui.SANS_BOLD);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13.5f));
+        view.setLetterSpacing(0.06f);
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private void addSectionHeader(LinearLayout parent, String title, int topDp, int bottomDp,
+                                  int color) {
+        TextView view = sectionLabel(title, color);
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(topDp);
+        lp.bottomMargin = Ui.dpi(bottomDp);
+        parent.addView(view, lp);
+    }
+
+    private TextView rowTitle(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_PRIMARY);
+        view.setTypeface(Ui.SANS_SEMIBOLD);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(16.5f));
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private TextView rowSubtitle(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_MUTED);
+        view.setTypeface(Ui.SANS_REGULAR);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13f));
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private TextView footnote(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Ui.TEXT_FOOTNOTE);
+        view.setTypeface(Ui.SANS_REGULAR);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12.5f));
+        view.setIncludeFontPadding(false);
+        view.setLineSpacing(Ui.dp(2f), 1.22f);
+        return view;
     }
 
     private void addActionRow(LinearLayout parent, Icons.Icon icon, String title, String subtitle,
@@ -1011,6 +953,315 @@ public class GateActivity extends Activity {
         row.setOnCheckedChangeListener(listener);
         parent.addView(row, matchWrap());
         return row;
+    }
+
+    private View buildLeftContent(int tab) {
+        LinearLayout content = newColumnContent();
+        switch (tab) {
+            case TAB_FILES:
+                buildFilesLeft(content);
+                break;
+            case TAB_SAVES_MUSIC:
+                buildSavesLeft(content);
+                break;
+            case TAB_DISPLAY:
+                buildDisplayLeft(content);
+                break;
+            case TAB_GRAPHICS:
+                buildGraphicsLeft(content);
+                break;
+            case TAB_AUDIO:
+                buildAudioLeft(content);
+                break;
+            case TAB_TOUCH:
+                buildTouchLeft(content);
+                break;
+            case TAB_COMMUNITY:
+                buildCommunityLeft(content);
+                break;
+            default:
+                break;
+        }
+        return wrapInScroll(content);
+    }
+
+    private View buildRightContent(int tab) {
+        LinearLayout content = newColumnContent();
+        switch (tab) {
+            case TAB_FILES:
+                buildFilesRight(content);
+                break;
+            case TAB_SAVES_MUSIC:
+                buildSavesRight(content);
+                break;
+            case TAB_DISPLAY:
+                buildDisplayRight(content);
+                break;
+            case TAB_GRAPHICS:
+                buildGraphicsRight(content);
+                break;
+            case TAB_AUDIO:
+                buildAudioRight(content);
+                break;
+            case TAB_TOUCH:
+                buildTouchRight(content);
+                break;
+            case TAB_COMMUNITY:
+                buildCommunityRight(content);
+                break;
+            default:
+                break;
+        }
+        return wrapInScroll(content);
+    }
+
+    // ---- tab: FILES ------------------------------------------------------
+
+    private void buildFilesLeft(LinearLayout content) {
+        addSectionHeader(content, "GAME FOLDER", 0, 12, Ui.ACCENT_HEADER);
+        pathBox = new PathBoxView(this);
+        pathBox.setPath(currentDir().getAbsolutePath());
+        pathBox.setOnClickListener(v -> showPathDialog());
+        LinearLayout.LayoutParams pathLp = matchWrap();
+        pathLp.bottomMargin = Ui.dpi(14f);
+        content.addView(pathBox, pathLp);
+
+        addActionRow(content, Icons.Icon.FOLDER, "Choose folder",
+                "Pick the game folder yourself", this::showFolderPicker);
+        addActionRow(content, Icons.Icon.SEARCH, "Find automatically",
+                "Search this phone for the game files", () -> {
+                    if (!autoDetectGameFolder())
+                        toastLong("No game folder found. Tap Choose folder and pick the folder "
+                                + "that contains models/ and data/.");
+                    updateStatus();
+                });
+        addActionRow(content, Icons.Icon.REFRESH, "Recheck files",
+                "Scan the current folder again", this::updateStatus);
+    }
+
+    private void buildFilesRight(LinearLayout content) {
+        filesReadyHeader = sectionLabel("READY TO PLAY", Ui.ACCENT_HEADER);
+        LinearLayout.LayoutParams hp = matchWrap();
+        hp.bottomMargin = Ui.dpi(12f);
+        content.addView(filesReadyHeader, hp);
+
+        checkFiles = new ChecklistRow(this, "Game files found");
+        checkFiles.setOnClickListener(v -> {
+            if (!filesReady)
+                showFolderPicker();
+        });
+        content.addView(checkFiles, matchWrap());
+
+        checkStorage = new ChecklistRow(this, "Storage access granted");
+        checkStorage.setOnClickListener(v -> {
+            if (!accessGranted)
+                requestStorageAccess();
+        });
+        LinearLayout.LayoutParams sp = matchWrap();
+        sp.topMargin = Ui.dpi(12f);
+        content.addView(checkStorage, sp);
+
+        checkUnmodded = new ChecklistRow(this, "Unmodded, modloader removed");
+        checkUnmodded.setActionable(false);
+        LinearLayout.LayoutParams up = matchWrap();
+        up.topMargin = Ui.dpi(12f);
+        content.addView(checkUnmodded, up);
+
+        TextView footnote = footnote(
+                "Uses your own copy of GTA San Andreas v1.0.\nThe APK ships no game files.");
+        LinearLayout.LayoutParams fp = matchWrap();
+        fp.topMargin = Ui.dpi(24f);
+        content.addView(footnote, fp);
+    }
+
+    // ---- tab: SAVES & MUSIC ----------------------------------------------
+
+    private void buildSavesLeft(LinearLayout content) {
+        addSectionHeader(content, "SAVE FILES", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.FOLDER, "Save folder",
+                "Open the folder that holds your saves", this::showSaveFolder);
+        addActionRow(content, Icons.Icon.DOWNLOAD, "Import saves",
+                "Bring saves into the game", this::importSaves);
+        addActionRow(content, Icons.Icon.UPLOAD, "Export saves",
+                "Copy your saves out as a backup", this::exportSaves);
+    }
+
+    private void buildSavesRight(LinearLayout content) {
+        addSectionHeader(content, "MUSIC (USER TRACKS)", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.PLUS, "Add music",
+                "Add your own tracks", this::addMusic);
+        addActionRow(content, Icons.Icon.FOLDER, "Music folder",
+                "Open your user tracks", this::showMusicFolder);
+    }
+
+    // ---- tab: DISPLAY ----------------------------------------------------
+
+    private void buildDisplayLeft(LinearLayout content) {
+        addSectionHeader(content, "DISPLAY", 0, 8, Ui.ACCENT_HEADER);
+        resolutionRow = new ValueRow(this, "Resolution",
+                "Output size for the next launch", resolutionSizeText());
+        resolutionRow.setOnClickListener(v -> showResolutionDialog());
+        content.addView(resolutionRow, matchWrap());
+        addToggleRow(content, "Fullscreen", "Fill the display when the game starts", fullscreen,
+                (row, checked) -> fullscreen = checked);
+        addToggleRow(content, "FPS counter", "Show frame rate while playing", fpsCounter,
+                (row, checked) -> fpsCounter = checked);
+    }
+
+    private void buildDisplayRight(LinearLayout content) {
+        addSectionHeader(content, "DISPLAY INFO", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Native display", "Physical screen size",
+                nativeWidth + " x " + nativeHeight), matchWrap());
+        content.addView(new InfoRow(this, "Graphics driver",
+                "System driver, no Vulkan", "OpenGL ES 2"), matchWrap());
+        TextView note = footnote(
+                "Resolution and fullscreen changes are applied the next time you tap Play.");
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(20f);
+        content.addView(note, lp);
+    }
+
+    // ---- tab: GRAPHICS ---------------------------------------------------
+
+    private void buildGraphicsLeft(LinearLayout content) {
+        addSectionHeader(content, "GRAPHICS", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Driver", "OpenGL ES 2 (system driver)", "GLES2"),
+                matchWrap());
+
+        LinearLayout segmentBox = new LinearLayout(this);
+        segmentBox.setOrientation(LinearLayout.VERTICAL);
+        int padH = Ui.dpi(16f);
+        segmentBox.setPadding(padH, Ui.dpi(12f), padH, Ui.dpi(12f));
+        segmentBox.addView(rowTitle("Shadows"), matchWrap());
+        TextView subtitle = rowSubtitle("Ground shadow quality and update rate");
+        LinearLayout.LayoutParams subtitleLp = matchWrap();
+        subtitleLp.topMargin = Ui.dpi(3f);
+        segmentBox.addView(subtitle, subtitleLp);
+        String[] labels = {"LOW (DEFAULT)", "OFF", "HIGH"};
+        SegmentedSelector selector = new SegmentedSelector(this, labels, shadowsIndex);
+        LinearLayout.LayoutParams selectorLp = matchWrap();
+        selectorLp.topMargin = Ui.dpi(10f);
+        segmentBox.addView(selector, selectorLp);
+        selector.setOnSelectedListener(index -> shadowsIndex = index);
+        content.addView(segmentBox, matchWrap());
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.DIVIDER);
+        content.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dpi(1f))));
+    }
+
+    private void buildGraphicsRight(LinearLayout content) {
+        addSectionHeader(content, "RENDERER", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "This build carries the GL ES 2 renderer. Vulkan is not compiled in."),
+                matchWrap());
+        addSectionHeader(content, "SHADOWS", 22, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Low draws the object, tree and light shadows but skips the map's baked ones, "
+                        + "keeps 8 real-time casters instead of 16 and updates them every other "
+                        + "frame. Off removes ground shadows entirely for the most frames; High "
+                        + "is the PC path."), matchWrap());
+    }
+
+    // ---- tab: AUDIO ------------------------------------------------------
+
+    private void buildAudioLeft(LinearLayout content) {
+        addSectionHeader(content, "AUDIO", 0, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "Sound", "Game audio output", audio,
+                (row, checked) -> audio = checked);
+    }
+
+    private void buildAudioRight(LinearLayout content) {
+        addSectionHeader(content, "TROUBLESHOOTING", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Turn Sound off if the game freezes while a cutscene or the radio loads: the "
+                        + "audio engine then runs silently instead of waiting on the output."),
+                matchWrap());
+    }
+
+    // ---- tab: TOUCH CONTROLS ---------------------------------------------
+
+    private void buildTouchLeft(LinearLayout content) {
+        addSectionHeader(content, "TOUCH CONTROLS", 0, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "On-screen controls", "Draw the keyboard and mouse buttons over the game",
+                showControls, (row, checked) -> showControls = checked);
+        joystickRow = addToggleRow(content, "Joystick", "Show the analog joystick on screen",
+                joystickEnabled, (row, checked) -> joystickEnabled = checked);
+        SliderView sensitivity = new SliderView(this, "Screen touch sensitivity",
+                "Camera drag speed when touching the screen", 30, 250, lookSensitivity, 1, "%");
+        sensitivity.setOnValueChangedListener((view, value) -> lookSensitivity = value);
+        content.addView(sensitivity, matchWrap());
+        addToggleRow(content, "Invert camera left/right", "Reverse horizontal camera drag",
+                invertX, (row, checked) -> invertX = checked);
+        addToggleRow(content, "Invert camera up/down", "Reverse vertical camera drag",
+                invertY, (row, checked) -> invertY = checked);
+
+        addSectionHeader(content, "GYROSCOPE AIM", 20, 8, Ui.ACCENT_HEADER);
+        addToggleRow(content, "Gyro aiming", "Tilt the phone to aim while holding aim",
+                gyroAim, (row, checked) -> gyroAim = checked);
+        SliderView gyroX = new SliderView(this, "Gyro horizontal sensitivity",
+                "Turn speed for tilting left or right", 30, 250, gyroSensitivityX, 1, "%");
+        gyroX.setOnValueChangedListener((view, value) -> gyroSensitivityX = value);
+        content.addView(gyroX, matchWrap());
+        SliderView gyroY = new SliderView(this, "Gyro vertical sensitivity",
+                "Turn speed for tilting up or down", 30, 250, gyroSensitivityY, 1, "%");
+        gyroY.setOnValueChangedListener((view, value) -> gyroSensitivityY = value);
+        content.addView(gyroY, matchWrap());
+        addToggleRow(content, "Invert gyro left/right", "Reverse horizontal gyro aim",
+                gyroInvertX, (row, checked) -> gyroInvertX = checked);
+        addToggleRow(content, "Invert gyro up/down", "Reverse vertical gyro aim",
+                gyroInvertY, (row, checked) -> gyroInvertY = checked);
+    }
+
+    private void buildTouchRight(LinearLayout content) {
+        addSectionHeader(content, "LAYOUT EDITOR", 0, 10, Ui.ACCENT_HEADER);
+        LauncherButton editLayout = new LauncherButton(this);
+        editLayout.setStyle(LauncherButton.STYLE_SECONDARY);
+        editLayout.setLabel("Edit Layout");
+        editLayout.setOnClickListener(v -> showLayoutEditor());
+        content.addView(editLayout, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
+
+        TextView layoutNote = footnote(
+                "Open the layout editor to move and resize every button, change its name, size, "
+                        + "opacity and mode, choose the situations where it shows, and add any "
+                        + "PC key or mouse action. The saved layout is used by the game the next "
+                        + "time it starts.");
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(12f);
+        content.addView(layoutNote, lp);
+
+        addSectionHeader(content, "CONTROLS", 20, 8, Ui.ACCENT_HEADER);
+        content.addView(footnote(
+                "Buttons send real PC keys and mouse actions: a button named F sends the F key, "
+                        + "and in-game help shows PC key names. Drag on empty screen to turn the "
+                        + "camera, or drag from a mouse button while it stays held. The optional "
+                        + "joystick adds analog movement on the left stick. A paired controller "
+                        + "works too."), matchWrap());
+    }
+
+    // ---- tab: COMMUNITY --------------------------------------------------
+
+    private void buildCommunityLeft(LinearLayout content) {
+        addSectionHeader(content, "COMMUNITY", 0, 8, Ui.ACCENT_HEADER);
+        addActionRow(content, Icons.Icon.CHAT, "Join the official Discord",
+                "Updates, new builds and support", this::openDiscord);
+        addActionRow(content, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
+                "Copy the latest game log to the clipboard", this::copyLog);
+        addSelfTestEntry(content);
+    }
+
+    private void buildCommunityRight(LinearLayout content) {
+        addSectionHeader(content, "ABOUT", 0, 8, Ui.ACCENT_HEADER);
+        content.addView(new InfoRow(this, "Build", null, installedVersion()), matchWrap());
+        content.addView(new InfoRow(this, "Renderer", null, "OpenGL ES 2"), matchWrap());
+        TextView about = footnote(
+                "Uses your own copy of GTA San Andreas v1.0. The APK ships no game files."
+                        + "\n\nSupport and updates: discord.gg/q7F2nTwqey");
+        LinearLayout.LayoutParams lp = matchWrap();
+        lp.topMargin = Ui.dpi(20f);
+        content.addView(about, lp);
     }
 
     // ---- resolutions and dialogs ----------------------------------------
