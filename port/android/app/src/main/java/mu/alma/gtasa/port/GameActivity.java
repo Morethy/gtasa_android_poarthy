@@ -1,8 +1,12 @@
 package mu.alma.gtasa.port;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.Sensor;
@@ -12,16 +16,21 @@ import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.app.AlertDialog;
+import android.os.SystemClock;
+import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Surface;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
+
+import mu.alma.gtasa.port.ui.Ui;
 
 import org.libsdl.app.SDLActivity;
 
@@ -36,11 +45,16 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
     private static final float GYRO_DEADZONE = 0.008f;
     private static final int GYRO_SENSOR_PERIOD_US = 10000;
     private static final long GYRO_ROTATION_CHECK_NS = 100000000L;
+    private static final long MISSION_AUTO_CLOSE_MS = 10000L;
+    private static final long MISSION_TICK_MS = 50L;
 
     private TouchControlsView controls;
     private TextView fpsView;
-    private AlertDialog missionDialog;
-    private boolean missionDialogAnswered;
+    private LinearLayout missionCard;
+    private MissionProgressView missionProgress;
+    private final Handler missionHandler = new Handler(Looper.getMainLooper());
+    private long missionRemainingMs;
+    private long missionDeadlineMs;
     private boolean gyroEnabled;
     private float gyroSensitivityX;
     private float gyroSensitivityY;
@@ -82,10 +96,30 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             fpsHandler.postDelayed(this, 1000);
         }
     };
+    private final Runnable missionTick = new Runnable() {
+        @Override
+        public void run() {
+            if (missionCard == null)
+                return;
+            long remaining = missionDeadlineMs - SystemClock.uptimeMillis();
+            if (remaining <= 0L) {
+                missionRemainingMs = 0L;
+                if (missionProgress != null)
+                    missionProgress.setProgress(0f);
+                answerMission(0);
+                return;
+            }
+            missionRemainingMs = remaining;
+            if (missionProgress != null)
+                missionProgress.setProgress(remaining / (float) MISSION_AUTO_CLOSE_MS);
+            missionHandler.postDelayed(this, MISSION_TICK_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.init(this);
         CrashReporter.install(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -119,16 +153,13 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             float density = getResources().getDisplayMetrics().density;
             fpsView = new TextView(this);
             fpsView.setText("-- FPS");
-            fpsView.setTextColor(0xFFF3D27A);
-            fpsView.setTextSize(12);
-            fpsView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            fpsView.setTextColor(Ui.TEXT_PRIMARY);
+            fpsView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12f));
+            fpsView.setTypeface(Ui.MONO_MEDIUM, Typeface.NORMAL);
             fpsView.setShadowLayer(2f, 0f, 0f, Color.BLACK);
-            fpsView.setPadding((int) (7 * density), (int) (2 * density),
-                    (int) (7 * density), (int) (2 * density));
-            GradientDrawable fpsBackground = new GradientDrawable();
-            fpsBackground.setColor(0x99101418);
-            fpsBackground.setCornerRadius(5 * density);
-            fpsBackground.setStroke((int) Math.max(1, density), 0x66F3D27A);
+            fpsView.setPadding((int) (8 * density), (int) (3 * density),
+                    (int) (8 * density), (int) (3 * density));
+            GradientDrawable fpsBackground = Ui.rounded(0xCC1A1A1A, 0x993B3B3B, 8f, 1f);
             fpsView.setBackground(fpsBackground);
             RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -276,6 +307,7 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         if (controls != null)
             controls.releaseAll();
         stopGyro();
+        pauseMissionCountdown();
         // Before Android destroys the window's surface: the render thread lets go of
         // the GL context here, and takes the new surface back in onResume. A context
         // still bound to the destroyed surface is what made the game come back black.
@@ -295,12 +327,14 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             fpsHandler.removeCallbacks(fpsTick);
             fpsHandler.postDelayed(fpsTick, 1000);
         }
+        resumeMissionCountdown();
     }
 
     @Override
     protected void onDestroy() {
         stopGyro();
         fpsHandler.removeCallbacks(fpsTick);
+        missionHandler.removeCallbacks(missionTick);
         super.onDestroy();
     }
 
@@ -332,48 +366,258 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         return super.onUnhandledMessage(command, param);
     }
 
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void showMissionDialog(int failures, boolean canSkip) {
         dismissMissionDialog();
-        if (isFinishing() || isDestroyed())
+        if (mLayout == null || isFinishing() || isDestroyed())
             return;
-
-        missionDialogAnswered = false;
         String message = failures <= 1
                 ? "Retry the mission from its start?"
                 : "Failed " + failures + " times. Retry the mission from its start?";
+        missionCard = buildMissionCard(message, canSkip);
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("Mission failed")
-                .setMessage(message)
-                .setCancelable(true)
-                .setPositiveButton("Retry", (dialog, which) -> {
-                    missionDialogAnswered = true;
-                    nativeMissionRetry();
-                })
-                .setNegativeButton("Not now", (dialog, which) -> {
-                    missionDialogAnswered = true;
-                    nativeMissionDismiss();
-                });
-        if (canSkip)
-            builder.setNeutralButton("Skip mission", (dialog, which) -> {
-                missionDialogAnswered = true;
-                nativeMissionSkip();
-            });
-
-        missionDialog = builder.create();
-        missionDialog.setOnDismissListener(dialog -> {
-            if (!missionDialogAnswered)
-                nativeMissionDismiss();
-            missionDialog = null;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int cardWidth = Math.min(Math.max(Math.round(screenWidth * 0.27f), dp(220f)), dp(300f));
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+        final int baseTop = dp(18f);
+        final int baseRight = Math.round(screenWidth * 0.23f);
+        lp.topMargin = baseTop;
+        lp.rightMargin = baseRight;
+        missionCard.setOnApplyWindowInsetsListener((view, insets) -> {
+            lp.topMargin = baseTop + insets.getSystemWindowInsetTop();
+            lp.rightMargin = baseRight + insets.getSystemWindowInsetRight();
+            view.setLayoutParams(lp);
+            return insets;
         });
-        missionDialog.show();
+        mLayout.addView(missionCard, lp);
+
+        missionRemainingMs = MISSION_AUTO_CLOSE_MS;
+        missionDeadlineMs = SystemClock.uptimeMillis() + MISSION_AUTO_CLOSE_MS;
+        if (missionProgress != null)
+            missionProgress.setProgress(1f);
+        missionHandler.removeCallbacks(missionTick);
+        missionHandler.postDelayed(missionTick, MISSION_TICK_MS);
+
+        if (Ui.animationsEnabled(this)) {
+            missionCard.setAlpha(0f);
+            missionCard.setTranslationX(dp(24f));
+            missionCard.animate().alpha(1f).translationX(0f).setDuration(200L).start();
+        }
+    }
+
+    private LinearLayout buildMissionCard(String message, boolean canSkip) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setBackground(Ui.rounded(Ui.MENU_PANEL, Ui.BORDER, 18f, 1f));
+        card.setElevation(dp(8f));
+        card.setPadding(dp(14f), dp(12f), dp(14f), dp(14f));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.TOP);
+        header.addView(new MissionIconView(this),
+                new LinearLayout.LayoutParams(dp(26f), dp(26f)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textsLp.leftMargin = dp(10f);
+        header.addView(texts, textsLp);
+
+        TextView title = new TextView(this);
+        title.setText("Mission failed");
+        title.setTextColor(Ui.TEXT_PRIMARY);
+        title.setTypeface(Ui.SANS_SEMIBOLD, Typeface.NORMAL);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(16f));
+        title.setIncludeFontPadding(false);
+        texts.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView body = new TextView(this);
+        body.setText(message);
+        body.setTextColor(Ui.TEXT_SECONDARY);
+        body.setTypeface(Ui.SANS_REGULAR, Typeface.NORMAL);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12.5f));
+        body.setIncludeFontPadding(false);
+        body.setLineSpacing(Ui.dp(2f), 1.2f);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyLp.topMargin = dp(3f);
+        texts.addView(body, bodyLp);
+
+        card.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(12f);
+        card.addView(buttons, rowLp);
+
+        TextView retry = missionButton("Retry", 1);
+        retry.setOnClickListener(v -> answerMission(1));
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+                0, dp(34f), canSkip ? 0.86f : 1.05f);
+        buttons.addView(retry, retryLp);
+
+        if (canSkip) {
+            TextView skip = missionButton("Skip mission", 2);
+            skip.setOnClickListener(v -> answerMission(2));
+            LinearLayout.LayoutParams skipLp = new LinearLayout.LayoutParams(
+                    0, dp(34f), 1.36f);
+            skipLp.leftMargin = dp(6f);
+            buttons.addView(skip, skipLp);
+        }
+
+        TextView notNow = missionButton("Not now", 3);
+        notNow.setOnClickListener(v -> answerMission(0));
+        LinearLayout.LayoutParams notNowLp = new LinearLayout.LayoutParams(
+                0, dp(34f), canSkip ? 0.78f : 0.95f);
+        notNowLp.leftMargin = dp(6f);
+        buttons.addView(notNow, notNowLp);
+
+        missionProgress = new MissionProgressView(this);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3f));
+        progressLp.topMargin = dp(12f);
+        card.addView(missionProgress, progressLp);
+        return card;
+    }
+
+    private TextView missionButton(String label, int style) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setIncludeFontPadding(false);
+        button.setTypeface(Ui.SANS_SEMIBOLD, Typeface.NORMAL);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12f));
+        if (style == 1) {
+            button.setTextColor(Ui.TEXT_ON_LIGHT);
+            button.setBackground(Ui.rounded(Ui.BTN_PRIMARY, 0, 17f, 0f));
+        } else if (style == 2) {
+            button.setTextColor(Ui.TEXT_PRIMARY);
+            button.setBackground(Ui.rounded(Ui.BTN_SECONDARY, 0, 17f, 0f));
+        } else {
+            button.setTextColor(Ui.TEXT_SECONDARY);
+            button.setBackground(null);
+        }
+        return button;
+    }
+
+    private void answerMission(int action) {
+        if (missionCard == null)
+            return;
+        removeMissionCard();
+        if (action == 1)
+            nativeMissionRetry();
+        else if (action == 2)
+            nativeMissionSkip();
+        else
+            nativeMissionDismiss();
     }
 
     private void dismissMissionDialog() {
-        if (missionDialog != null) {
-            missionDialogAnswered = true;
-            missionDialog.dismiss();
-            missionDialog = null;
+        removeMissionCard();
+    }
+
+    private void removeMissionCard() {
+        missionHandler.removeCallbacks(missionTick);
+        missionRemainingMs = 0L;
+        if (missionCard != null) {
+            missionCard.animate().cancel();
+            ViewGroup parent = (ViewGroup) missionCard.getParent();
+            if (parent != null)
+                parent.removeView(missionCard);
+            missionCard = null;
+        }
+        missionProgress = null;
+    }
+
+    private void pauseMissionCountdown() {
+        missionHandler.removeCallbacks(missionTick);
+        if (missionCard != null)
+            missionRemainingMs = Math.max(0L, missionDeadlineMs - SystemClock.uptimeMillis());
+    }
+
+    private void resumeMissionCountdown() {
+        if (missionCard == null)
+            return;
+        missionDeadlineMs = SystemClock.uptimeMillis() + missionRemainingMs;
+        missionHandler.removeCallbacks(missionTick);
+        missionHandler.post(missionTick);
+    }
+
+    private static final class MissionIconView extends View {
+        private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint crossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        MissionIconView(Context context) {
+            super(context);
+            circlePaint.setColor(0xFFB23A32);
+            crossPaint.setColor(0xFFEFEFEF);
+            crossPaint.setStyle(Paint.Style.STROKE);
+            crossPaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float radius = Math.min(w, h) * 0.5f;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            canvas.drawCircle(cx, cy, radius, circlePaint);
+            float arm = radius * 0.34f;
+            crossPaint.setStrokeWidth(radius * 0.20f);
+            canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, crossPaint);
+            canvas.drawLine(cx + arm, cy - arm, cx - arm, cy + arm, crossPaint);
+        }
+    }
+
+    private static final class MissionProgressView extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private float progress = 1f;
+
+        MissionProgressView(Context context) {
+            super(context);
+            trackPaint.setColor(0xFF444444);
+            fillPaint.setColor(0xFFEFEFEF);
+        }
+
+        void setProgress(float value) {
+            float clamped = Math.max(0f, Math.min(1f, value));
+            if (clamped == progress)
+                return;
+            progress = clamped;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f)
+                return;
+            float radius = h * 0.5f;
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, radius, radius, trackPaint);
+            float filled = w * progress;
+            if (filled > 0f) {
+                rect.set(0f, 0f, filled, h);
+                canvas.drawRoundRect(rect, radius, radius, fillPaint);
+            }
         }
     }
 

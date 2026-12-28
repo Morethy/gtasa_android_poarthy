@@ -23,6 +23,25 @@ public final class LauncherSceneView extends View {
     };
     private static final float GROUND_TOP = 0.786f;
     private static final float GROUND_BOTTOM = 0.832f;
+    // Trunk bases sit inside the snow bank, so the snow covers the cut end.
+    private static final float PALM_BASE_Y = 0.808f;
+    // crown x, crown y, base x, scale
+    private static final float[][] PALMS = {
+            {0.0933f, 0.676f, 0.0883f, 1.00f},
+            {0.1150f, 0.728f, 0.1171f, 0.62f},
+            {0.8746f, 0.676f, 0.8796f, 1.00f},
+            {0.9175f, 0.715f, 0.9163f, 0.72f}
+    };
+    // angle in degrees, length multiplier, width multiplier
+    private static final float[][] FRONDS = {
+            {-94f, 0.64f, 0.55f},
+            {-160f, 0.88f, 1.00f},
+            {-28f, 0.90f, 1.00f},
+            {158f, 1.12f, 1.05f},
+            {18f, 1.15f, 1.05f},
+            {125f, 0.82f, 0.85f},
+            {52f, 0.88f, 0.85f}
+    };
 
     private static final Building[] BUILDINGS;
 
@@ -340,45 +359,74 @@ public final class LauncherSceneView extends View {
     private void drawPalms(Canvas c, int w, int h) {
         float wf = w;
         float hf = h;
-        float ground = hf * 0.817f;
-        drawPalm(c, wf * 0.085f, ground, hf * 0.170f, wf * 0.010f);
-        drawPalm(c, wf * 0.118f, ground, hf * 0.100f, -wf * 0.004f);
-        drawPalm(c, wf * 0.858f, ground, hf * 0.160f, -wf * 0.010f);
-        drawPalm(c, wf * 0.922f, ground, hf * 0.092f, wf * 0.003f);
+        float baseY = hf * PALM_BASE_Y;
+        for (int i = 0; i < PALMS.length; i++) {
+            float[] palm = PALMS[i];
+            drawPalm(c, hf, palm[0] * wf, palm[1] * hf, palm[2] * wf, baseY, palm[3]);
+        }
     }
 
-    private void drawPalm(Canvas c, float cx, float baseY, float height, float lean) {
-        float bw = height * 0.034f;
-        float tw = height * 0.016f;
-        float crownX = cx + lean;
-        float crownY = baseY - height * 0.91f;
-        Path trunk = trunkPath;
-        // Trunk is built in a separate path so the leaf path can be reused per frond.
+    private void drawPalm(Canvas c, float hf, float cx, float cy, float bx, float by,
+                          float scale) {
+        // Tapered trunk: quadratic spine with a small bow, wider at the snow.
+        float dx = cx - bx;
+        float dy = cy - by;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len <= 0f)
+            return;
+        float ax = dx / len;
+        float ay = dy / len;
+        float nx = -ay;
+        float ny = ax;
+        float bow = -hf * 0.0018f * scale;
+        float qx = (bx + cx) * 0.5f + nx * bow;
+        float qy = (by + cy) * 0.5f + ny * bow;
+        float baseHalf = hf * 0.0052f * scale;
+        float midHalf = hf * 0.0038f * scale;
+        float topHalf = hf * 0.0029f * scale;
         trunkPath.reset();
-        trunkPath.moveTo(cx - bw, baseY);
-        trunkPath.quadTo(cx + lean * 0.20f - bw * 0.65f, baseY - height * 0.55f,
-                crownX - tw, crownY);
-        trunkPath.lineTo(crownX + tw, crownY);
-        trunkPath.quadTo(cx + lean * 0.20f + bw * 0.65f, baseY - height * 0.55f,
-                cx + bw, baseY);
+        trunkPath.moveTo(bx + nx * baseHalf, by + ny * baseHalf);
+        trunkPath.quadTo(qx + nx * midHalf, qy + ny * midHalf,
+                cx + nx * topHalf, cy + ny * topHalf);
+        trunkPath.lineTo(cx - nx * topHalf, cy - ny * topHalf);
+        trunkPath.quadTo(qx - nx * midHalf, qy - ny * midHalf,
+                bx - nx * baseHalf, by - ny * baseHalf);
         trunkPath.close();
         c.drawPath(trunkPath, palmPaint);
 
-        float len = height * 0.34f;
-        float[] angles = {-158f, -126f, -94f, -62f, -28f, 4f};
-        for (int i = 0; i < angles.length; i++) {
-            trunk.reset();
-            trunk.moveTo(crownX, crownY);
-            trunk.quadTo(crownX + len * 0.36f, crownY - len * 0.30f,
-                    crownX + len, crownY + len * 0.10f);
-            trunk.quadTo(crownX + len * 0.50f, crownY + len * 0.02f,
-                    crownX, crownY);
-            trunk.close();
-            c.save();
-            c.rotate(angles[i], crownX, crownY);
-            c.drawPath(trunk, palmPaint);
-            c.restore();
+        float frondLen = hf * 0.050f * scale;
+        float frondWidth = hf * 0.027f * scale;
+        for (int i = 0; i < FRONDS.length; i++) {
+            float[] frond = FRONDS[i];
+            double radians = Math.toRadians(frond[0]);
+            float ux = (float) Math.cos(radians);
+            float uy = (float) Math.sin(radians);
+            // Bulge side of each blade: the upper edge in the reference art.
+            float side = ux >= 0f ? 1f : -1f;
+            float px = uy * side;
+            float py = -ux * side;
+            float length = frondLen * frond[1];
+            float width = frondWidth * frond[2];
+            float tipX = cx + ux * length;
+            float tipY = cy + uy * length;
+            palmLeaf.reset();
+            palmLeaf.moveTo(cx, cy);
+            palmLeaf.cubicTo(
+                    cx + ux * 0.20f * length + px * 0.55f * width,
+                    cy + uy * 0.20f * length + py * 0.55f * width,
+                    cx + ux * 0.65f * length + px * 0.95f * width,
+                    cy + uy * 0.65f * length + py * 0.95f * width,
+                    tipX, tipY);
+            palmLeaf.cubicTo(
+                    cx + ux * 0.72f * length + px * 0.25f * width,
+                    cy + uy * 0.72f * length + py * 0.25f * width,
+                    cx + ux * 0.35f * length + px * 0.05f * width,
+                    cy + uy * 0.35f * length + py * 0.05f * width,
+                    cx, cy);
+            palmLeaf.close();
+            c.drawPath(palmLeaf, palmPaint);
         }
+        c.drawCircle(cx, cy, hf * 0.0045f * scale, palmPaint);
     }
 
     private void drawSnowGround(Canvas c, int w, int h) {
