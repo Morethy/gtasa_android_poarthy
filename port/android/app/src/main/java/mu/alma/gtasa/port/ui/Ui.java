@@ -1,5 +1,6 @@
 package mu.alma.gtasa.port.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.graphics.Canvas;
@@ -8,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.View;
@@ -18,72 +20,94 @@ import android.view.WindowManager;
 
 /** Shared tokens, typefaces and small drawing helpers for the launcher UI. */
 public final class Ui {
-    // Dark gray palette from the two concepts.
-    public static final int BG_TOP = 0xFF1B1C2E;
-    public static final int BG_BOTTOM = 0xFF1A0F15;
-    public static final int PANEL = 0xFF232033;
-    public static final int KEY = 0xFF2D262E;
-    public static final int KEY_PRESSED = 0xFF3A3346;
-    public static final int MODIFIER = 0xFF261F2C;
-    public static final int MODIFIER_PRESSED = 0xFF332B3A;
-    public static final int BORDER = 0xFF3D3A50;
-    public static final int LINK = 0xFF4E9BF0;
+    // Night scene palette from the launcher references.
+    public static final int BG = 0xFF0B0B0B;
+    public static final int BG_TOP = BG;
+    public static final int BG_BOTTOM = BG;
+    public static final int PANEL = 0xFF191919;
+    public static final int PANEL_TOP_LINE = 0xFF262626;
+    public static final int CARD = 0xFF222222;
+    public static final int CARD_BORDER = 0xFF2E2E2E;
+    public static final int MENU_PANEL = 0xFF262626;
+    public static final int KEY = 0xFF262626;
+    public static final int KEY_PRESSED = 0xFF343434;
+    public static final int MODIFIER = 0xFF1F1F1F;
+    public static final int MODIFIER_PRESSED = 0xFF2D2D2D;
+    public static final int BORDER = 0xFF3B3B3B;
+    public static final int LINK = 0xFFEFEFEF;
+
     // Filled button tiers. Each tier has its own lightness step and text brightness.
-    public static final int BTN_PRIMARY = 0xFF3A66D6;
-    public static final int BTN_PRIMARY_PRESSED = 0xFF2C50AE;
-    public static final int BTN_SECONDARY = 0xFF5C6284;
-    public static final int BTN_SECONDARY_PRESSED = 0xFF696F94;
-    public static final int BTN_LOW = 0xFF3F435C;
-    public static final int BTN_LOW_PRESSED = 0xFF505574;
-    public static final int BTN_DESTRUCTIVE = 0xFFB93C33;
-    public static final int BTN_DESTRUCTIVE_PRESSED = 0xFF962C25;
-    public static final int BTN_DISABLED = 0xFF818492;
-    public static final int BTN_DISABLED_TEXT = 0xFF121319;
-    public static final int BTN_TEXT = 0xFFFFFFFF;
-    public static final int BTN_TEXT_LOW = 0xFFE8EAF4;
+    public static final int BTN_PRIMARY = 0xFFEFEFEF;
+    public static final int BTN_PRIMARY_PRESSED = 0xFFD4D4D4;
+    public static final int BTN_SECONDARY = 0xFF2F2F2F;
+    public static final int BTN_SECONDARY_PRESSED = 0xFF3F3F3F;
+    public static final int BTN_LOW = 0xFF262626;
+    public static final int BTN_LOW_PRESSED = 0xFF333333;
+    public static final int BTN_DESTRUCTIVE = 0xFFB23A32;
+    public static final int BTN_DESTRUCTIVE_PRESSED = 0xFF8F2B25;
+    public static final int BTN_DISABLED = 0xFF333333;
+    public static final int BTN_DISABLED_TEXT = 0xFF9E9E9E;
+    public static final int BTN_TEXT = 0xFF111111;
+    public static final int BTN_TEXT_LOW = 0xFFEFEFEF;
+
     public static final int ACCENT = BTN_PRIMARY;
     public static final int ACCENT_PRESSED = BTN_PRIMARY_PRESSED;
-    public static final int ACCENT_HEADER = LINK;
-    public static final int BG_BASE = BG_TOP;
+    public static final int ACCENT_HEADER = 0xFFCFCFCF;
+    public static final int BG_BASE = BG;
     public static final int CONTROL_SURFACE = KEY;
     public static final int CONTROL_SURFACE_PRESSED = KEY_PRESSED;
-    public static final int CONTROL_SURFACE_ACTIVE_PRESSED = ACCENT_PRESSED;
+    public static final int CONTROL_SURFACE_ACTIVE_PRESSED = BTN_PRIMARY_PRESSED;
     public static final int TAB_INACTIVE = BTN_LOW;
     public static final int TAB_ACTIVE = ACCENT;
     public static final int TAB_PRESSED = BTN_LOW_PRESSED;
-    public static final int TAB_HOVER = 0xFF464A66;
-    public static final int INPUT_SURFACE = 0xCC232033;
-    public static final int DIALOG_SURFACE = PANEL;
-    public static final int TEXT_PRIMARY = 0xFFFFFFFF;
-    public static final int TEXT_ON_LIGHT = 0xFFFFFFFF;
-    public static final int TEXT_SECONDARY = 0xFFB8B5C4;
-    public static final int TEXT_MUTED = 0xFF8F8CA2;
-    public static final int TEXT_MONO = 0xFFE7E4F0;
-    public static final int TEXT_TAB_INACTIVE = BTN_TEXT_LOW;
-    public static final int TEXT_CHECK = 0xFFFFFFFF;
-    public static final int TEXT_FOOTNOTE = 0xFF8F8CA2;
-    public static final int ICON_PRIMARY = 0xFFFFFFFF;
-    public static final int ICON_CHEVRON = 0xFFB8B5C4;
-    public static final int BORDER_SUBTLE = 0x993D3A50;
+    public static final int TAB_HOVER = BTN_SECONDARY_PRESSED;
+    public static final int INPUT_SURFACE = 0xFF1E1E1E;
+    public static final int DIALOG_SURFACE = MENU_PANEL;
+
+    public static final int TEXT_PRIMARY = 0xFFEFEFEF;
+    public static final int TEXT_ON_LIGHT = 0xFF111111;
+    public static final int TEXT_SECONDARY = 0xFFA3A3A3;
+    public static final int TEXT_MUTED = 0xFF9A9A9A;
+    public static final int TEXT_MONO = 0xFFD9D9D9;
+    public static final int TEXT_TAB_INACTIVE = 0xFFA3A3A3;
+    public static final int TEXT_CHECK = 0xFFEFEFEF;
+    public static final int TEXT_FOOTNOTE = 0xFFA3A3A3;
+    public static final int ICON_PRIMARY = 0xFFEFEFEF;
+    public static final int ICON_CHEVRON = 0xFFEFEFEF;
+    public static final int BORDER_SUBTLE = 0xFF3B3B3B;
     public static final int BORDER_CONTROL = BORDER;
-    public static final int DIVIDER = 0x663D3A50;
-    public static final int STATE_HOVER = 0x0F9BA3D0;
-    public static final int STATE_PRESSED = 0x1F9BA3D0;
-    public static final int STATE_FOCUS_WASH = 0x149BA3D0;
-    public static final int DISABLED_SURFACE = 0xFF211D2B;
-    public static final int DISABLED_BORDER = 0xFF322E42;
-    public static final int DISABLED_TEXT = 0xFF9FA2B4;
-    public static final int SWITCH_OFF = MODIFIER;
-    public static final int SWITCH_OFF_BORDER = BORDER;
-    public static final int SWITCH_THUMB_OFF = TEXT_SECONDARY;
-    public static final int SLIDER_TRACK = 0x4D3D3A50;
-    public static final int SLIDER_THUMB = 0xFFFFFFFF;
-    public static final int STATUS_SUCCESS = 0xFF5FD08A;
-    public static final int STATUS_WARNING = 0xFFF2B84B;
-    public static final int STATUS_ERROR = 0xFFE8645A;
-    public static final int DESTRUCTIVE_TEXT = 0xFFE8645A;
-    public static final int DESTRUCTIVE_SURFACE = 0x1AE8645A;
-    public static final int DESTRUCTIVE_BORDER = 0x59E8645A;
+    public static final int DIVIDER = 0xFF2B2B2B;
+    public static final int STATE_HOVER = 0x14FFFFFF;
+    public static final int STATE_PRESSED = 0x1FFFFFFF;
+    public static final int STATE_FOCUS_WASH = 0x12FFFFFF;
+    public static final int DISABLED_SURFACE = 0xFF242424;
+    public static final int DISABLED_BORDER = 0xFF343434;
+    public static final int DISABLED_TEXT = 0xFF7E7E7E;
+
+    public static final int SWITCH_OFF = 0xFF3A3A3A;
+    public static final int SWITCH_OFF_BORDER = 0xFF4A4A4A;
+    public static final int SWITCH_THUMB_OFF = 0xFFA3A3A3;
+    public static final int SWITCH_THUMB_ON = 0xFF141414;
+    public static final int SLIDER_TRACK = 0xFF3A3A3A;
+    public static final int SLIDER_ACTIVE = 0xFFEFEFEF;
+    public static final int SLIDER_THUMB = 0xFFEFEFEF;
+
+    public static final int STATUS_SUCCESS = 0xFFEFEFEF;
+    public static final int STATUS_WARNING = 0xFFCFCFCF;
+    public static final int STATUS_ERROR = 0xFFE06A5E;
+    public static final int DESTRUCTIVE_TEXT = 0xFFE58A80;
+    public static final int DESTRUCTIVE_SURFACE = 0x1AE06A5E;
+    public static final int DESTRUCTIVE_BORDER = 0x59E06A5E;
+
+    public static final int SNOW = 0xFFFFFFFF;
+    public static final int SNOW_GROUND = 0xFFDEDEDE;
+    public static final int SCENE_STAR = 0xFFEFEFEF;
+    public static final int NAV_BUTTON = 0xFF2F2F2F;
+    public static final int NAV_BUTTON_SELECTED = 0xFF3A3A3A;
+    public static final int NAV_BUTTON_PRESSED = 0xFF454545;
+    public static final int NAV_PILL = 0xFF2A2A2A;
+    public static final int CHIP = 0xFF2B2B2B;
+    public static final int SCRIM = 0x99000000;
 
     public static Typeface SANS_REGULAR;
     public static Typeface SANS_MEDIUM;
@@ -201,6 +225,29 @@ public final class Ui {
 
     public static float playHeight() {
         return dp(compact ? 62f : 76f);
+    }
+
+    /** True when the system still wants window and view animations. */
+    public static boolean animationsEnabled(Context context) {
+        if (context == null)
+            return true;
+        try {
+            float scale = Settings.Global.getFloat(context.getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            if (scale <= 0f)
+                return false;
+        } catch (RuntimeException ignored) {
+            // Some test and preview environments do not expose global settings.
+        }
+        if (Build.VERSION.SDK_INT >= 26)
+            return ValueAnimator.areAnimatorsEnabled();
+        return true;
+    }
+
+    public static long animDuration(Context context, long normalMs) {
+        if (normalMs <= 0L || !animationsEnabled(context))
+            return 0L;
+        return normalMs;
     }
 
     public static Paint textPaint(float sizeSp, int color, Typeface typeface) {

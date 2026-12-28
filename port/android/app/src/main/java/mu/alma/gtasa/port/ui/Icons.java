@@ -9,7 +9,7 @@ import android.graphics.Path;
 public final class Icons {
     public enum Icon {
         FOLDER, SEARCH, REFRESH, DOWNLOAD, UPLOAD, PLUS, CHECK, CROSS, WARNING, CHEVRON, CHAT,
-        FILE_TEXT, PLAY
+        FILE_TEXT, PLAY, PEOPLE, MONITOR, IMAGE, SPEAKER, FLOPPY, GAMEPAD, PENCIL
     }
 
     private static final Path[] PATHS = new Path[Icon.values().length];
@@ -163,11 +163,93 @@ public final class Icons {
         set(Icon.FILE_TEXT, p);
 
         p = path();
-        p.moveTo(5f, 3.2f);
+        p.moveTo(7f, 3.2f);
         p.lineTo(21.2f, 12f);
-        p.lineTo(5f, 20.8f);
+        p.lineTo(7f, 20.8f);
         p.close();
         set(Icon.PLAY, p);
         FILLED[Icon.PLAY.ordinal()] = true;
+
+        p = path();
+        p.addCircle(8.6f, 8.1f, 3.2f, Path.Direction.CW);
+        p.moveTo(2.8f, 20f);
+        p.quadTo(2.9f, 14.8f, 8.2f, 14.8f);
+        p.quadTo(13.5f, 14.8f, 13.7f, 20f);
+        arc(p, 16.5f, 7.6f, 2.5f, 250f, 220f);
+        p.moveTo(14.9f, 14.7f);
+        p.quadTo(20.9f, 14.8f, 21.3f, 20f);
+        set(Icon.PEOPLE, p);
+
+        p = path();
+        p.addRoundRect(3f, 4f, 21f, 16.4f, 2.2f, 2.2f, Path.Direction.CW);
+        line(p, 12f, 16.4f, 12f, 20f);
+        line(p, 8.2f, 20f, 15.8f, 20f);
+        set(Icon.MONITOR, p);
+
+        p = path();
+        p.addRoundRect(3f, 4.5f, 21f, 19.5f, 3f, 3f, Path.Direction.CW);
+        p.addCircle(8.1f, 9f, 1.45f, Path.Direction.CW);
+        p.moveTo(4.2f, 18.2f);
+        p.lineTo(8.6f, 13.7f);
+        p.lineTo(12.4f, 17.1f);
+        p.lineTo(15.3f, 14.2f);
+        p.lineTo(19.8f, 18.2f);
+        set(Icon.IMAGE, p);
+
+        p = path();
+        p.moveTo(4f, 9.5f);
+        p.lineTo(7.8f, 9.5f);
+        p.lineTo(12.3f, 5.5f);
+        p.lineTo(12.3f, 18.5f);
+        p.lineTo(7.8f, 14.5f);
+        p.lineTo(4f, 14.5f);
+        p.close();
+        arc(p, 12.3f, 12f, 4.2f, -52f, 104f);
+        arc(p, 12.3f, 12f, 8.2f, -48f, 96f);
+        set(Icon.SPEAKER, p);
+
+        p = path();
+        p.moveTo(5f, 3.5f);
+        p.lineTo(15.5f, 3.5f);
+        p.lineTo(20.5f, 8.5f);
+        p.lineTo(20.5f, 19f);
+        p.quadTo(20.5f, 20.5f, 19f, 20.5f);
+        p.lineTo(5f, 20.5f);
+        p.quadTo(3.5f, 20.5f, 3.5f, 19f);
+        p.lineTo(3.5f, 5f);
+        p.quadTo(3.5f, 3.5f, 5f, 3.5f);
+        p.close();
+        p.addRoundRect(7f, 3.5f, 14.5f, 8.5f, 1f, 1f, Path.Direction.CW);
+        p.addRoundRect(7f, 12.5f, 17f, 20.5f, 1f, 1f, Path.Direction.CW);
+        set(Icon.FLOPPY, p);
+
+        p = path();
+        p.moveTo(7f, 7.5f);
+        p.lineTo(17f, 7.5f);
+        p.quadTo(19.5f, 7.5f, 20.5f, 10.5f);
+        p.quadTo(22.5f, 15.5f, 20.8f, 18f);
+        p.quadTo(19.2f, 19.8f, 17.3f, 17f);
+        p.lineTo(15.3f, 14.6f);
+        p.lineTo(8.7f, 14.6f);
+        p.lineTo(6.7f, 17f);
+        p.quadTo(4.8f, 19.8f, 3.2f, 18f);
+        p.quadTo(1.5f, 15.5f, 3.5f, 10.5f);
+        p.quadTo(4.5f, 7.5f, 7f, 7.5f);
+        p.close();
+        line(p, 5.7f, 11.4f, 9.7f, 11.4f);
+        line(p, 7.7f, 9.4f, 7.7f, 13.4f);
+        p.addCircle(15.4f, 10.3f, 1f, Path.Direction.CW);
+        p.addCircle(17.4f, 12.3f, 1f, Path.Direction.CW);
+        set(Icon.GAMEPAD, p);
+
+        p = path();
+        p.moveTo(4f, 20f);
+        p.lineTo(4.8f, 16.2f);
+        p.lineTo(16.2f, 4.8f);
+        p.lineTo(19.2f, 7.8f);
+        p.lineTo(7.8f, 19.2f);
+        p.close();
+        line(p, 14.5f, 6.5f, 17.5f, 9.5f);
+        set(Icon.PENCIL, p);
     }
 }

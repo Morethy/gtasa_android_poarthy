@@ -22,10 +22,10 @@ public final class LauncherToast extends TextView {
     public LauncherToast(Context context) {
         super(context);
         Ui.init(context);
-        setBackground(Ui.rounded(Ui.CONTROL_SURFACE, Ui.BORDER_SUBTLE, 8f, 1f));
+        setBackground(Ui.rounded(Ui.MENU_PANEL, Ui.BORDER_SUBTLE, 22f, 1f));
         setTextColor(Ui.TEXT_PRIMARY);
         setTypeface(Ui.SANS_MEDIUM);
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13f));
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(13.5f));
         setIncludeFontPadding(false);
         setLineSpacing(Ui.dp(2f), 1.15f);
         setPadding(Ui.dpi(14f), Ui.dpi(10f), Ui.dpi(14f), Ui.dpi(10f));

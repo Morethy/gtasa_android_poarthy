@@ -15,7 +15,7 @@ public final class LauncherEditText extends EditText {
         setTextColor(Ui.TEXT_PRIMARY);
         setHintTextColor(Ui.TEXT_MUTED);
         setHighlightColor(Ui.withAlpha(Ui.ACCENT, 0.35f));
-        setBackground(Ui.rounded(Ui.INPUT_SURFACE, Ui.BORDER_SUBTLE, 8f, 1f));
+        setBackground(Ui.rounded(Ui.INPUT_SURFACE, Ui.BORDER_SUBTLE, 16f, 1f));
         int padH = Ui.dpi(16f);
         int padV = Ui.dpi(12f);
         setPadding(padH, padV, padH, padV);

@@ -88,15 +88,15 @@ final class FlatButton extends View {
             fg = Ui.BTN_DISABLED_TEXT;
         } else if (style == STYLE_GREEN) {
             bg = pressed ? Ui.BTN_PRIMARY_PRESSED : Ui.BTN_PRIMARY;
-            fg = Ui.BTN_TEXT;
+            fg = Ui.TEXT_ON_LIGHT;
         } else if (style == STYLE_RED) {
             bg = pressed ? Ui.BTN_DESTRUCTIVE_PRESSED : Ui.BTN_DESTRUCTIVE;
-            fg = Ui.BTN_TEXT;
+            fg = 0xFFFFFFFF;
             strong = true;
         } else if (style == STYLE_DARK) {
             if (active) {
                 bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
-                fg = Ui.BTN_TEXT;
+                fg = Ui.TEXT_ON_LIGHT;
                 strong = true;
             } else {
                 bg = pressed ? Ui.BTN_LOW_PRESSED : Ui.BTN_LOW;
@@ -105,11 +105,11 @@ final class FlatButton extends View {
         } else {
             if (active) {
                 bg = pressed ? Ui.ACCENT_PRESSED : Ui.ACCENT;
-                fg = Ui.BTN_TEXT;
+                fg = Ui.TEXT_ON_LIGHT;
                 strong = true;
             } else {
                 bg = pressed ? Ui.BTN_SECONDARY_PRESSED : Ui.BTN_SECONDARY;
-                fg = Ui.BTN_TEXT;
+                fg = Ui.BTN_TEXT_LOW;
             }
         }
         fill.setStyle(Paint.Style.FILL);

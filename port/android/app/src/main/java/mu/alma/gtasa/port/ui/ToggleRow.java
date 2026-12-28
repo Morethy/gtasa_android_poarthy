@@ -152,7 +152,7 @@ public final class ToggleRow extends PressView {
                         trackLeft + trackW - 0.5f, trackTop + trackH - 0.5f,
                         trackRadius, trackRadius, trackStrokePaint);
             }
-            thumbPaint.setColor(Ui.blend(Ui.SWITCH_THUMB_OFF, Ui.SLIDER_THUMB, f));
+            thumbPaint.setColor(Ui.blend(Ui.SWITCH_THUMB_OFF, Ui.SWITCH_THUMB_ON, f));
         } else {
             trackPaint.setColor(Ui.DISABLED_SURFACE);
             canvas.drawRoundRect(trackLeft, trackTop, trackLeft + trackW, trackTop + trackH,

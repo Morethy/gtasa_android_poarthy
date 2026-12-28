@@ -350,8 +350,8 @@ final class PropsPanelView extends FrameLayout {
             drawBaselineLeft(canvas, checkNames[i], bx + box + dp(6f), cy, small);
         }
 
-        drawActionButton(canvas, duplicateRect, "Duplicate", Ui.BTN_SECONDARY, Ui.BTN_TEXT);
-        drawActionButton(canvas, deleteRect, "Delete", Ui.BTN_DESTRUCTIVE, Ui.BTN_TEXT);
+        drawActionButton(canvas, duplicateRect, "Duplicate", Ui.BTN_SECONDARY, Ui.BTN_TEXT_LOW);
+        drawActionButton(canvas, deleteRect, "Delete", Ui.BTN_DESTRUCTIVE, 0xFFFFFFFF);
     }
 
     private float buttonSizeValue() {

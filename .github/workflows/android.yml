@@ -121,6 +121,12 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace --build-cache
 
+      - name: Build debug APK for self-test
+        working-directory: port/android
+        env:
+          USE_CCACHE: '1'
+        run: gradle assembleDebug --no-daemon --stacktrace --build-cache
+
       - name: Verify APK and signature
         run: |
           APK=port/android/app/build/outputs/apk/release/app-release.apk
@@ -148,6 +154,38 @@ jobs:
           mkdir -p dist
           cp port/android/app/build/outputs/apk/release/app-release.apk "dist/$APK_NAME"
           sha256sum "dist/$APK_NAME"
+          DEBUG_APK=port/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$DEBUG_APK"
+          cp "$DEBUG_APK" "dist/GTA-SA-Port-poarthy-${VERSION_NAME}-selftest-debug.apk"
+          sha256sum "dist/GTA-SA-Port-poarthy-${VERSION_NAME}-selftest-debug.apk"
+
+      - name: Verify self-test is debug-only
+        run: |
+          python3 - <<'PY'
+          import glob, sys, zipfile
+          release = glob.glob('dist/GTA-SA-Port-poarthy-*.apk')
+          release = [p for p in release if 'selftest-debug' not in p][0]
+          debug = glob.glob('dist/*-selftest-debug.apk')[0]
+          with zipfile.ZipFile(release) as z:
+              for n in z.namelist():
+                  if n.startswith('classes') and n.endswith('.dex'):
+                      data = z.read(n)
+                      if b'LauncherSelfTest' in data or b'SelfTestEntry' in data:
+                          sys.exit('release APK contains self-test classes')
+          with zipfile.ZipFile(debug) as z:
+              data = b''.join(z.read(n) for n in z.namelist()
+                              if n.startswith('classes') and n.endswith('.dex'))
+              if b'LauncherSelfTest' not in data or b'SelfTestEntry' not in data:
+                  sys.exit('debug APK is missing the self-test classes')
+          print('Release APK excludes the self-test; debug APK includes it')
+          PY
+
+      - name: Upload debug self-test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtasa-android-debug-apk
+          path: dist/*-selftest-debug.apk
+          if-no-files-found: error
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

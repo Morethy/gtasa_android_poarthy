@@ -24,7 +24,7 @@ public final class LauncherBackgroundView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w <= 0 || h <= 0)
             return;
-        gradient = new LinearGradient(0f, 0f, 0f, h, Ui.BG_TOP, Ui.BG_BOTTOM,
+        gradient = new LinearGradient(0f, 0f, 0f, h, Ui.BG, Ui.BG,
                 Shader.TileMode.CLAMP);
     }
 

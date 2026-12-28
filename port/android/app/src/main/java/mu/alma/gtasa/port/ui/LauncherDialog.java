@@ -11,6 +11,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -23,12 +24,15 @@ import java.util.List;
 
 /** Custom warm-dark dialog with an edge-to-edge scrim, bounded scroll body and fixed actions. */
 public final class LauncherDialog {
-    public static final int SCRIM = 0xB80C0B14;
+    public static final int SCRIM = Ui.SCRIM;
 
     private final Context context;
     private final List<Action> actions = new ArrayList<Action>();
     private String title;
+    private String paneTitle;
     private String message;
+    private float panelWidthDp = 480f;
+    private float panelPaddingDp = 24f;
     private View content;
     private Runnable onDismiss;
     private View focusView;
@@ -64,6 +68,21 @@ public final class LauncherDialog {
 
     public LauncherDialog setTitle(String title) {
         this.title = title;
+        return this;
+    }
+
+    public LauncherDialog setPaneTitle(String paneTitle) {
+        this.paneTitle = paneTitle;
+        return this;
+    }
+
+    public LauncherDialog setPanelWidthDp(float widthDp) {
+        this.panelWidthDp = widthDp;
+        return this;
+    }
+
+    public LauncherDialog setPanelPaddingDp(float paddingDp) {
+        this.panelPaddingDp = paddingDp;
         return this;
     }
 
@@ -123,10 +142,14 @@ public final class LauncherDialog {
         showing = false;
         View root = overlayRoot;
         ViewGroup host = overlayHost;
+        View oldPanel = panel;
         overlayRoot = null;
         overlayHost = null;
         panel = null;
         if (root != null) {
+            root.animate().cancel();
+            if (oldPanel != null)
+                oldPanel.animate().cancel();
             root.clearFocus();
             if (host != null)
                 host.removeView(root);
@@ -170,9 +193,9 @@ public final class LauncherDialog {
 
         final PanelLayout panel = new PanelLayout(context);
         this.panel = panel;
-        int pad = Ui.dpi(24f);
+        int pad = Ui.dpi(panelPaddingDp);
         panel.setPadding(pad, pad, pad, pad);
-        panel.setBackground(Ui.rounded(Ui.DIALOG_SURFACE, Ui.BORDER_SUBTLE, 12f, 1f));
+        panel.setBackground(Ui.rounded(Ui.DIALOG_SURFACE, Ui.BORDER_SUBTLE, 24f, 1f));
         panel.setElevation(0f);
         panel.setClipToPadding(true);
         panel.setClipChildren(true);
@@ -183,9 +206,9 @@ public final class LauncherDialog {
             titleView.setText(title);
             titleView.setTextColor(Ui.TEXT_PRIMARY);
             titleView.setTypeface(Ui.SANS_SEMIBOLD);
-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(18f));
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(22f));
             titleView.setIncludeFontPadding(false);
-            titleView.setLetterSpacing(0.005f);
+            titleView.setLetterSpacing(0f);
             header = titleView;
             panel.addView(titleView, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -256,7 +279,8 @@ public final class LauncherDialog {
             panel.addView(row, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(48f)));
         }
-        panel.setParts(header, scroll, footer, Ui.dpi(12f), Ui.dpi(20f));
+        float gapScale = panelPaddingDp < 18f ? 0.4f : 1f;
+        panel.setParts(header, scroll, footer, Ui.dpi(14f * gapScale), Ui.dpi(20f * gapScale));
 
         stage.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -304,12 +328,23 @@ public final class LauncherDialog {
             previousFocus = ((Activity) context).getCurrentFocus();
         blockSiblings(host);
         cancelPressFeedback(host);
+        String accessibleTitle = paneTitle != null ? paneTitle : (title != null ? title : "Dialog");
         if (Build.VERSION.SDK_INT >= 28)
-            root.setAccessibilityPaneTitle(title != null ? title : "Dialog");
+            root.setAccessibilityPaneTitle(accessibleTitle);
         host.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.requestApplyInsets();
         root.requestFocus();
+        long enterMs = Ui.animDuration(context, 170L);
+        if (enterMs > 0L) {
+            root.setAlpha(0f);
+            root.animate().alpha(1f).setDuration(enterMs).start();
+            panel.setAlpha(0f);
+            panel.setScaleX(0.96f);
+            panel.setScaleY(0.96f);
+            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(enterMs)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
         if (focusView != null) {
             focusView.requestFocus();
             if (showKeyboard) {
@@ -503,7 +538,7 @@ public final class LauncherDialog {
         }
     }
 
-    private static final class PanelHost extends FrameLayout {
+    private final class PanelHost extends FrameLayout {
         PanelHost(Context context) {
             super(context);
         }
@@ -514,7 +549,7 @@ public final class LauncherDialog {
             int heightSize = MeasureSpec.getSize(heightMeasureSpec);
             int availW = Math.max(0, widthSize - getPaddingLeft() - getPaddingRight());
             int availH = Math.max(0, heightSize - getPaddingTop() - getPaddingBottom());
-            int panelWidth = Math.min(availW, Ui.dpi(560f));
+            int panelWidth = Math.min(availW, Ui.dpi(panelWidthDp));
             if (getChildCount() > 0) {
                 View child = getChildAt(0);
                 child.measure(MeasureSpec.makeMeasureSpec(panelWidth, MeasureSpec.EXACTLY),

@@ -7,7 +7,7 @@ import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-/** Reusable rounded button used by dialogs, secondary actions and the editor toolbar. */
+/** Reusable pill button used by dialogs, secondary actions and editor toolbars. */
 public final class LauncherButton extends PressView {
     public static final int STYLE_PRIMARY = 0;
     public static final int STYLE_SECONDARY = 1;
@@ -15,7 +15,7 @@ public final class LauncherButton extends PressView {
     public static final int STYLE_DESTRUCTIVE = 3;
 
     private final Paint fillPaint = Ui.fillPaint(Ui.BTN_PRIMARY);
-    private final Paint textPaint = Ui.textPaint(14f, Ui.BTN_TEXT, Ui.SANS_SEMIBOLD);
+    private final Paint textPaint = Ui.textPaint(14.5f, Ui.BTN_TEXT, Ui.SANS_SEMIBOLD);
     private final float radius;
     private final float padH;
     private String label = "";
@@ -25,9 +25,10 @@ public final class LauncherButton extends PressView {
     public LauncherButton(Context context) {
         super(context);
         Ui.init(context);
-        radius = Ui.dp(8f);
-        padH = Ui.dp(18f);
+        radius = Ui.dp(24f);
+        padH = Ui.dp(16f);
         setElevation(0f);
+        setFocusRingColor(Ui.TEXT_PRIMARY);
     }
 
     public void setLabel(String label) {
@@ -40,8 +41,9 @@ public final class LauncherButton extends PressView {
 
     public void setStyle(int style) {
         this.style = style;
-        setFocusRingColor(Ui.LINK);
-        setRippleColor(Ui.TEXT_PRIMARY);
+        boolean primary = style == STYLE_PRIMARY;
+        setFocusRingColor(primary ? Ui.TEXT_ON_LIGHT : Ui.TEXT_PRIMARY);
+        setRippleColor(primary ? 0x55111111 : 0x55FFFFFF);
         invalidate();
     }
 
@@ -82,28 +84,39 @@ public final class LauncherButton extends PressView {
         int fill;
         int fg;
         Typeface face = Ui.SANS_SEMIBOLD;
+        boolean drawFill = true;
         if (!enabled) {
             fill = Ui.BTN_DISABLED;
             fg = Ui.BTN_DISABLED_TEXT;
             face = Ui.SANS_MEDIUM;
         } else if (primary) {
             fill = isPressed() ? Ui.BTN_PRIMARY_PRESSED : Ui.BTN_PRIMARY;
-            fg = Ui.BTN_TEXT;
+            fg = Ui.TEXT_ON_LIGHT;
             face = Ui.SANS_BOLD;
         } else if (destructive) {
             fill = isPressed() ? Ui.BTN_DESTRUCTIVE_PRESSED : Ui.BTN_DESTRUCTIVE;
-            fg = Ui.BTN_TEXT;
+            fg = 0xFFFFFFFF;
             face = Ui.SANS_BOLD;
         } else if (ghost) {
-            fill = isPressed() ? Ui.BTN_LOW_PRESSED : Ui.BTN_LOW;
+            if (isPressed()) {
+                fill = Ui.BTN_LOW_PRESSED;
+            } else if (isFocused()) {
+                fill = Ui.BTN_LOW;
+            } else {
+                fill = 0x00000000;
+                drawFill = false;
+            }
             fg = Ui.BTN_TEXT_LOW;
             face = Ui.SANS_MEDIUM;
         } else {
             fill = isPressed() ? Ui.BTN_SECONDARY_PRESSED : Ui.BTN_SECONDARY;
-            fg = Ui.BTN_TEXT;
+            fg = Ui.BTN_TEXT_LOW;
+            face = Ui.SANS_SEMIBOLD;
         }
-        fillPaint.setColor(fill);
-        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
+        if (drawFill) {
+            fillPaint.setColor(fill);
+            canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint);
+        }
 
         textPaint.setTypeface(face);
         textPaint.setColor(fg);
@@ -112,7 +125,7 @@ public final class LauncherButton extends PressView {
         float cy = h * 0.5f;
         Ui.drawSpaced(canvas, drawnLabel, startX, Ui.baselineForCenter(cy, textPaint), textPaint,
                 0.005f);
-        drawState(canvas, 8f, 8f, false);
+        drawState(canvas, 24f, 24f, false);
     }
 
     @Override
