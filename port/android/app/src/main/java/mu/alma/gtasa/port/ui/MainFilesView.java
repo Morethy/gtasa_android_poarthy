@@ -77,7 +77,7 @@ public final class MainFilesView extends ViewGroup {
         int chipMax = Math.round(Math.min(width * 0.84f, Ui.dp(430f)));
         chip.measure(MeasureSpec.makeMeasureSpec(chipMax, MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(Math.round(chipH), MeasureSpec.EXACTLY));
-        int statusW = Math.round(Math.min(width * 0.84f, Ui.dp(460f)));
+        int statusW = Math.round(Math.min(width * 0.88f, Ui.dp(560f)));
         status.measure(MeasureSpec.makeMeasureSpec(statusW, MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(statusMaxH, MeasureSpec.AT_MOST));
         setMeasuredDimension(width, height);

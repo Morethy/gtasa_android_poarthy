@@ -501,9 +501,7 @@ public class GateActivity extends Activity {
         if (statusLine != null) {
             boolean storageAction = previewUiState < 0 && !accessGranted;
             String text;
-            if (previewUiState == LauncherSceneView.STATE_SEARCHING)
-                text = "Looking for models/ and data/ on this phone.";
-            else if (storageAction)
+            if (storageAction)
                 text = "Storage access needed. Tap to grant.";
             else
                 text = "Uses your own copy of GTA San Andreas v1.0. Unmodded, modloader removed.";
@@ -780,7 +778,7 @@ public class GateActivity extends Activity {
         statusLine.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12.5f));
         statusLine.setIncludeFontPadding(false);
         statusLine.setLineSpacing(Ui.dp(2f), 1.18f);
-        statusLine.setMaxLines(2);
+        statusLine.setMaxLines(1);
         statusLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         statusLine.setPadding(Ui.dpi(4f), 0, Ui.dpi(4f), 0);
         statusLine.setOnClickListener(v -> {

@@ -460,29 +460,63 @@ public final class LauncherSceneView extends View {
     private void drawSnowGround(Canvas c, int w, int h) {
         float wf = w;
         float hf = h;
-        float top = GROUND_TOP * hf;
-        float bottom = GROUND_BOTTOM * hf;
-        float left = wf * 0.045f;
-        float right = wf * 0.955f;
         snowGround.reset();
-        snowGround.moveTo(left, bottom - (bottom - top) * 0.15f);
-        snowGround.cubicTo(left + wf * 0.020f, top - (bottom - top) * 0.02f,
-                wf * 0.085f, top, wf * 0.130f, top + (bottom - top) * 0.05f);
-        snowGround.cubicTo(wf * 0.330f, top - (bottom - top) * 0.02f,
-                wf * 0.690f, top + (bottom - top) * 0.02f,
-                wf * 0.860f, top + (bottom - top) * 0.05f);
-        snowGround.cubicTo(wf * 0.918f, top + (bottom - top) * 0.03f,
-                wf * 0.942f, top + (bottom - top) * 0.15f,
-                right, bottom - (bottom - top) * 0.10f);
-        snowGround.cubicTo(wf * 0.930f, bottom - (bottom - top) * 0.18f,
-                wf * 0.870f, bottom - (bottom - top) * 0.08f,
-                wf * 0.780f, bottom - (bottom - top) * 0.12f);
-        snowGround.cubicTo(wf * 0.560f, bottom + (bottom - top) * 0.04f,
-                wf * 0.310f, bottom + (bottom - top) * 0.02f,
-                wf * 0.140f, bottom - (bottom - top) * 0.10f);
-        snowGround.cubicTo(wf * 0.085f, bottom - (bottom - top) * 0.12f,
-                wf * 0.060f, bottom + (bottom - top) * 0.02f,
-                left, bottom - (bottom - top) * 0.15f);
+        // Wavy snow bank: rounded ends curl down, the top edge rises and dips.
+        snowGround.moveTo(wf * 0.0435f, hf * 0.835f);
+        snowGround.cubicTo(wf * 0.046f, hf * 0.818f,
+                wf * 0.068f, hf * 0.796f,
+                wf * 0.105f, hf * 0.791f);
+        snowGround.cubicTo(wf * 0.160f, hf * 0.790f,
+                wf * 0.210f, hf * 0.795f,
+                wf * 0.2625f, hf * 0.799f);
+        snowGround.cubicTo(wf * 0.310f, hf * 0.798f,
+                wf * 0.350f, hf * 0.789f,
+                wf * 0.390f, hf * 0.789f);
+        snowGround.cubicTo(wf * 0.450f, hf * 0.792f,
+                wf * 0.500f, hf * 0.797f,
+                wf * 0.560f, hf * 0.796f);
+        snowGround.cubicTo(wf * 0.620f, hf * 0.792f,
+                wf * 0.660f, hf * 0.791f,
+                wf * 0.710f, hf * 0.792f);
+        snowGround.cubicTo(wf * 0.770f, hf * 0.794f,
+                wf * 0.800f, hf * 0.788f,
+                wf * 0.840f, hf * 0.788f);
+        snowGround.cubicTo(wf * 0.880f, hf * 0.790f,
+                wf * 0.905f, hf * 0.794f,
+                wf * 0.925f, hf * 0.800f);
+        snowGround.cubicTo(wf * 0.942f, hf * 0.810f,
+                wf * 0.952f, hf * 0.824f,
+                wf * 0.953f, hf * 0.837f);
+        snowGround.cubicTo(wf * 0.951f, hf * 0.827f,
+                wf * 0.945f, hf * 0.819f,
+                wf * 0.925f, hf * 0.817f);
+        snowGround.cubicTo(wf * 0.890f, hf * 0.817f,
+                wf * 0.860f, hf * 0.815f,
+                wf * 0.8375f, hf * 0.8148f);
+        snowGround.cubicTo(wf * 0.790f, hf * 0.815f,
+                wf * 0.750f, hf * 0.813f,
+                wf * 0.710f, hf * 0.813f);
+        snowGround.cubicTo(wf * 0.660f, hf * 0.816f,
+                wf * 0.630f, hf * 0.817f,
+                wf * 0.6125f, hf * 0.8175f);
+        snowGround.cubicTo(wf * 0.550f, hf * 0.816f,
+                wf * 0.500f, hf * 0.815f,
+                wf * 0.4625f, hf * 0.814f);
+        snowGround.cubicTo(wf * 0.430f, hf * 0.816f,
+                wf * 0.410f, hf * 0.817f,
+                wf * 0.3875f, hf * 0.817f);
+        snowGround.cubicTo(wf * 0.350f, hf * 0.816f,
+                wf * 0.300f, hf * 0.8145f,
+                wf * 0.2625f, hf * 0.815f);
+        snowGround.cubicTo(wf * 0.210f, hf * 0.816f,
+                wf * 0.150f, hf * 0.816f,
+                wf * 0.100f, hf * 0.816f);
+        snowGround.cubicTo(wf * 0.075f, hf * 0.818f,
+                wf * 0.058f, hf * 0.825f,
+                wf * 0.050f, hf * 0.837f);
+        snowGround.cubicTo(wf * 0.046f, hf * 0.840f,
+                wf * 0.045f, hf * 0.838f,
+                wf * 0.0435f, hf * 0.835f);
         snowGround.close();
         c.drawPath(snowGround, snowPaint);
     }
