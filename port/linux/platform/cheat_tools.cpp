@@ -50,6 +50,7 @@
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/Radar.h"
 #include "Animation/CutsceneMgr.h"
+#include "Core/ModelIds.h"
 #include "Core/Physical.h"
 #include "win/GameState.h"
 
