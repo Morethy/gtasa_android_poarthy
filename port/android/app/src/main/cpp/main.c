@@ -81,6 +81,9 @@ extern int PortRecorderIsActive(void);
 extern int PortRecorderTakeError(char *buffer, int size);
 extern void PortRecorderAbandon(void);
 extern void PortRecorderShutdown(void);
+extern unsigned long long PortRecorderAudioFormat(void);
+extern unsigned long long PortRecorderAudioStartOffsetUs(void);
+extern int PortRecorderAudioRead(unsigned char *buffer, int size);
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeSetPaused(JNIEnv *env, jclass clazz, jboolean paused)
 {
@@ -185,6 +188,38 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeAbandon(JNIE
     (void)env;
     (void)clazz;
     PortRecorderAbandon();
+}
+
+JNIEXPORT jlong JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeAudioFormat(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    return (jlong)PortRecorderAudioFormat();
+}
+
+JNIEXPORT jlong JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeAudioStartOffsetUs(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    return (jlong)PortRecorderAudioStartOffsetUs();
+}
+
+JNIEXPORT jint JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeAudioRead(JNIEnv *env, jclass clazz,
+                                                                              jbyteArray buffer, jint size)
+{
+    (void)clazz;
+    if (!buffer || size <= 0)
+        return 0;
+    unsigned char temp[8192];
+    if (size > (jint)sizeof(temp))
+        size = (jint)sizeof(temp);
+    jsize capacity = (*env)->GetArrayLength(env, buffer);
+    if (size > capacity)
+        size = capacity;
+    int got = PortRecorderAudioRead(temp, size);
+    if (got > 0)
+        (*env)->SetByteArrayRegion(env, buffer, 0, (jsize)got, (const jbyte *)temp);
+    return (jint)got;
 }
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,

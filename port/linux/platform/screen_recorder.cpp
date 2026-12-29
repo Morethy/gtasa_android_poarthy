@@ -38,6 +38,8 @@
 #define REC_CAPTURE_INTERVAL_NS 16666667ULL
 #define REC_CLEANUP_QUEUE_SIZE 96
 #define REC_TOGGLE_MESSAGE 0x8005
+#define REC_AUDIO_RING_SIZE (256 * 1024)
+#define REC_AUDIO_RING_MASK (REC_AUDIO_RING_SIZE - 1)
 
 typedef void *RecorderSync;
 typedef RecorderSync (*CreateSyncProc)(EGLDisplay, EGLenum, const EGLint *);
@@ -104,6 +106,19 @@ ClientWaitSyncProc s_clientWaitSync;
 DestroySyncProc s_destroySync;
 PresentationTimeProc s_presentationTime;
 volatile int s_procsLoaded;
+
+// Game audio tap state. OpenAL's mixer thread is the only writer; the Java
+// recorder worker is the only reader. s_audioRate/s_audioChannels are published
+// on every tap call so a recording can find out the format when it starts.
+unsigned char s_audioRing[REC_AUDIO_RING_SIZE];
+volatile unsigned int s_audioWrite;
+volatile unsigned int s_audioRead;
+volatile unsigned int s_audioRate;
+volatile unsigned int s_audioChannels;
+volatile int s_audioRecording;
+volatile int s_audioHasFirst;
+volatile unsigned long long s_audioStartNs;
+volatile unsigned long long s_audioFirstOffsetUs;
 
 unsigned long long NowNs()
 {
@@ -423,6 +438,7 @@ void FinalizeSession(RecorderSession *session)
     pthread_mutex_lock(&s_lock);
     if (s_session == session) {
         s_session = NULL;
+        __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
         if (__atomic_load_n(&session->failed, __ATOMIC_ACQUIRE) && !session->abandoned)
             SetPendingErrorLocked(session->error[0] ? session->error : "Recording failed.");
         s_exitedGen = session->generation;
@@ -606,6 +622,103 @@ extern "C" void PortRecorderRequestToggle(void)
     SDL_AndroidSendMessage(REC_TOGGLE_MESSAGE, 1);
 }
 
+// Called on OpenAL Soft's mixer thread (patched alc/backends/opensl.cpp) with
+// the final mixed output: 16-bit signed PCM, 1 or 2 channels. Copies what fits
+// into the ring without locking or allocating; the recorder worker drains it.
+extern "C" void PortRecorderAudioTap(const void *data, unsigned frames, unsigned sampleRate,
+                                     unsigned channels)
+{
+    if (!data || !frames || sampleRate == 0 || (channels != 1 && channels != 2))
+        return;
+    if (__atomic_load_n(&s_audioRate, __ATOMIC_RELAXED) != sampleRate)
+        __atomic_store_n(&s_audioRate, sampleRate, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&s_audioChannels, __ATOMIC_RELAXED) != channels)
+        __atomic_store_n(&s_audioChannels, channels, __ATOMIC_RELAXED);
+    if (!__atomic_load_n(&s_audioRecording, __ATOMIC_ACQUIRE))
+        return;
+
+    unsigned int frameBytes = channels * 2u;
+    unsigned int bytes = frames * frameBytes;
+    unsigned int write = __atomic_load_n(&s_audioWrite, __ATOMIC_RELAXED);
+    unsigned int read = __atomic_load_n(&s_audioRead, __ATOMIC_ACQUIRE);
+    unsigned int used = write - read;
+    if (used >= REC_AUDIO_RING_SIZE)
+        return;
+    unsigned int freeBytes = REC_AUDIO_RING_SIZE - used;
+    if (bytes > freeBytes)
+        bytes = (freeBytes / frameBytes) * frameBytes;
+    if (!bytes)
+        return;
+
+    if (!__atomic_load_n(&s_audioHasFirst, __ATOMIC_ACQUIRE)) {
+        unsigned long long now = NowNs();
+        unsigned long long start = __atomic_load_n(&s_audioStartNs, __ATOMIC_ACQUIRE);
+        unsigned long long offsetUs = now > start ? (now - start) / 1000ULL : 0ULL;
+        __atomic_store_n(&s_audioFirstOffsetUs, offsetUs, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_audioHasFirst, 1, __ATOMIC_RELEASE);
+    }
+
+    const unsigned char *src = (const unsigned char *)data;
+    unsigned int pos = write & REC_AUDIO_RING_MASK;
+    unsigned int first = REC_AUDIO_RING_SIZE - pos;
+    if (first > bytes)
+        first = bytes;
+    memcpy(s_audioRing + pos, src, first);
+    if (bytes > first)
+        memcpy(s_audioRing, src + first, bytes - first);
+    __atomic_store_n(&s_audioWrite, write + bytes, __ATOMIC_RELEASE);
+}
+
+// Format of the game audio as {sampleRate << 32 | channels}, or 0 when the
+// game has no audio output (sound off or OpenAL's null backend).
+extern "C" unsigned long long PortRecorderAudioFormat(void)
+{
+    unsigned int rate = __atomic_load_n(&s_audioRate, __ATOMIC_RELAXED);
+    unsigned int channels = __atomic_load_n(&s_audioChannels, __ATOMIC_RELAXED);
+    if (!rate || (channels != 1 && channels != 2))
+        return 0ULL;
+    return ((unsigned long long)rate << 32) | channels;
+}
+
+// Time of the first captured audio chunk since the recording started, in
+// microseconds. Aligns audio timestamps with the video's clock.
+extern "C" unsigned long long PortRecorderAudioStartOffsetUs(void)
+{
+    if (!__atomic_load_n(&s_audioHasFirst, __ATOMIC_ACQUIRE))
+        return 0ULL;
+    return __atomic_load_n(&s_audioFirstOffsetUs, __ATOMIC_ACQUIRE);
+}
+
+extern "C" int PortRecorderAudioRead(unsigned char *buffer, int size)
+{
+    if (!buffer || size <= 0)
+        return 0;
+    unsigned int read = __atomic_load_n(&s_audioRead, __ATOMIC_RELAXED);
+    unsigned int write = __atomic_load_n(&s_audioWrite, __ATOMIC_ACQUIRE);
+    unsigned int used = write - read;
+    if (!used)
+        return 0;
+    unsigned int channels = __atomic_load_n(&s_audioChannels, __ATOMIC_RELAXED);
+    if (channels != 1 && channels != 2)
+        return 0;
+    unsigned int frameBytes = channels * 2u;
+    unsigned int bytes = (unsigned int)size;
+    if (bytes > used)
+        bytes = used;
+    bytes = (bytes / frameBytes) * frameBytes;
+    if (!bytes)
+        return 0;
+    unsigned int pos = read & REC_AUDIO_RING_MASK;
+    unsigned int first = REC_AUDIO_RING_SIZE - pos;
+    if (first > bytes)
+        first = bytes;
+    memcpy(buffer, s_audioRing + pos, first);
+    if (bytes > first)
+        memcpy(buffer + first, s_audioRing, bytes - first);
+    __atomic_store_n(&s_audioRead, read + bytes, __ATOMIC_RELEASE);
+    return (int)bytes;
+}
+
 extern "C" long long PortRecorderSourceSize(void)
 {
     int width = s_gameWidth;
@@ -653,7 +766,14 @@ extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int hei
     session->shareContext = s_gameContext;
     session->generation = generation;
     session->startNs = NowNs();
+    __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_audioRead, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_audioWrite, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_audioHasFirst, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_audioFirstOffsetUs, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_audioStartNs, session->startNs, __ATOMIC_RELEASE);
     s_session = session;
+    __atomic_store_n(&s_audioRecording, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&s_lock);
 
     pthread_t thread;
@@ -666,6 +786,7 @@ extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int hei
         pthread_mutex_lock(&s_lock);
         if (s_session == session)
             s_session = NULL;
+        __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
         s_exitedGen = generation;
         SetPendingErrorLocked("Recording failed: cannot start the encoder thread.");
         pthread_mutex_unlock(&s_lock);
@@ -694,6 +815,7 @@ extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int hei
         s_session->stop = 1;
         s_session = NULL;
     }
+    __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
     SetPendingErrorLocked("Recording failed: video setup timed out.");
     pthread_mutex_unlock(&s_lock);
     return -1;
@@ -740,6 +862,7 @@ extern "C" void PortRecorderAbandon(void)
         __atomic_store_n(&s_session->stop, 1, __ATOMIC_RELEASE);
         s_session = NULL;
     }
+    __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&s_lock);
 }
 

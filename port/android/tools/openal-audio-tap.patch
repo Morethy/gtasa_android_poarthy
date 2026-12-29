@@ -1,0 +1,35 @@
+--- a/alc/backends/opensl.cpp
++++ b/alc/backends/opensl.cpp
+@@ -45,6 +45,13 @@
+ #include <SLES/OpenSLES_Android.h>
+ #include <SLES/OpenSLES_AndroidConfiguration.h>
+ 
++/* The port's screen recorder taps the final mixed output here
++ * (port/linux/platform/screen_recorder.cpp). Weak so a build without the port
++ * still links.
++ */
++extern "C" void PortRecorderAudioTap(const void *data, unsigned frames, unsigned sampleRate,
++    unsigned channels) __attribute__((weak));
++
+ 
+ namespace {
+ 
+@@ -282,6 +289,18 @@
+             mDevice->renderSamples(data.second.buf,
+                 static_cast<uint>(data.second.len)*mDevice->UpdateSize, frame_step);
+ 
++        if(PortRecorderAudioTap)
++        {
++            if(data.first.len > 0)
++                PortRecorderAudioTap(data.first.buf,
++                    static_cast<uint>(data.first.len)*mDevice->UpdateSize,
++                    mDevice->Frequency, static_cast<unsigned>(frame_step));
++            if(data.second.len > 0)
++                PortRecorderAudioTap(data.second.buf,
++                    static_cast<uint>(data.second.len)*mDevice->UpdateSize,
++                    mDevice->Frequency, static_cast<unsigned>(frame_step));
++        }
++
+         size_t todo{data.first.len + data.second.len};
+         mRing->writeAdvance(todo);
+         dlock.unlock();

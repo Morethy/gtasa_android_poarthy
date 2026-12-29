@@ -55,6 +55,12 @@ tarfile.open(fileobj=io.BytesIO(data)).extractall(sys.argv[2])
 PY
 fi
 
+# The screen recorder taps OpenAL's final mixed output (PortRecorderAudioTap),
+# so the archive must be rebuilt when this patch changes; bump the cache key in
+# .github/workflows/android.yml as well.
+echo "patching OpenAL Soft for the recorder audio tap ..."
+patch -p1 -d "$TMP/openal-soft-$VERSION" < tools/openal-audio-tap.patch
+
 echo "building OpenAL Soft $VERSION for arm64-v8a (OpenSL ES) ..."
 rm -rf "$BUILD"
 cmake -S "$TMP/openal-soft-$VERSION" -B "$BUILD" \

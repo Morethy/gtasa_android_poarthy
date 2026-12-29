@@ -66,7 +66,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: port/android/third_party/openal
-          key: openal-1.23.1-ndk26-arm64-v2
+          key: openal-1.23.1-ndk26-arm64-v3
 
       - name: Cache RenderWare headers
         uses: actions/cache@v4

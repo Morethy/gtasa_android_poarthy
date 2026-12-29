@@ -17,6 +17,7 @@ import android.util.Range;
 import android.view.Surface;
 
 import java.io.File;
+import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -24,12 +25,15 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Records the game's frames to MP4 with the Android hardware encoder.
+ * Records the game's frames and sound to MP4 with the Android hardware
+ * encoders.
  *
  * The native side copies the game's back buffer into one of three shared
  * textures and draws it into the encoder's input surface on its own thread.
- * This class configures the codec and muxer and drains the codec's output on
- * its own worker thread, so the game's GL thread never waits for the codec.
+ * For sound, OpenAL's final mixed output is copied into a small lock-free
+ * buffer, and an AAC encoder converts it on the muxer's worker thread. This
+ * class configures the codecs and muxer and drains their output on its own
+ * worker thread, so the game's GL and audio threads never wait for a codec.
  * F9 toggles recording from the native key handler.
  */
 public final class ScreenRecorder {
@@ -48,6 +52,9 @@ public final class ScreenRecorder {
     private static final long PAUSE_JOIN_TIMEOUT_MS = 4000L;
     private static final long DEQUEUE_TIMEOUT_US = 10000L;
     private static final long STORAGE_CHECK_MS = 1000L;
+    private static final int AUDIO_PCM_BYTES = 8192;
+    private static final int AUDIO_BITRATE_STEREO = 128000;
+    private static final int AUDIO_BITRATE_MONO = 64000;
     private static final String RECORDINGS_DIR = "GTA-SA/Recordings";
 
     private static final List<Object> LEAKED_ON_TIMEOUT = new ArrayList<>();
@@ -142,6 +149,8 @@ public final class ScreenRecorder {
                     finishCodec(session);
                 } else {
                     closeMuxer(session, true);
+                    if (session.audioCodec != null)
+                        releaseCodec(session.audioCodec, true);
                     // Keep the codec and surface alive for the abandoned encoder thread.
                     synchronized (LEAKED_ON_TIMEOUT) {
                         LEAKED_ON_TIMEOUT.add(session.codec);
@@ -234,6 +243,9 @@ public final class ScreenRecorder {
                     session.dir = recordingsDir();
                     session.baseName = "rec_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                             .format(new Date());
+                    String audioError = startAudio(session);
+                    if (audioError != null)
+                        postMessage(audioError);
                     keep = true;
                     return session;
                 }
@@ -252,6 +264,57 @@ public final class ScreenRecorder {
         postMessage(lastError != null ? lastError
                 : "Screen recording is not supported by this device's video encoder.");
         return null;
+    }
+
+    /**
+     * Starts the AAC encoder for the game audio when the game has audio output.
+     * Returns an error message if the encoder cannot start, or null when audio
+     * is ready or the game is silent (the recording then has no audio track).
+     */
+    private String startAudio(Session session) {
+        long format = nativeAudioFormat();
+        int rate = (int) (format >>> 32);
+        int channels = (int) (format & 0xffffL);
+        if (rate <= 0 || (channels != 1 && channels != 2))
+            return null;
+        MediaCodec codec = null;
+        boolean started = false;
+        try {
+            codec = MediaCodec.createEncoderByType("audio/mp4a-latm");
+            MediaFormat fmt = MediaFormat.createAudioFormat("audio/mp4a-latm", rate, channels);
+            fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            int bitrate = channels == 2 ? AUDIO_BITRATE_STEREO : AUDIO_BITRATE_MONO;
+            try {
+                MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo()
+                        .getCapabilitiesForType("audio/mp4a-latm");
+                if (caps != null && caps.getAudioCapabilities() != null) {
+                    MediaCodecInfo.AudioCapabilities audioCaps = caps.getAudioCapabilities();
+                    if (!audioCaps.isSampleRateSupported(rate))
+                        throw new IllegalStateException("sample rate is not supported");
+                    bitrate = clampBitrate(bitrate, audioCaps.getBitrateRange());
+                }
+            } catch (IllegalStateException e) {
+                throw e;
+            } catch (Exception ignored) {
+                // Capabilities are optional; use the standard bitrate.
+            }
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_PCM_BYTES);
+            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            codec.start();
+            started = true;
+            session.audioCodec = codec;
+            session.audioSampleRate = rate;
+            session.audioChannels = channels;
+            session.audioFrameBytes = channels * 2;
+            session.audioDeadlineMs = SystemClock.elapsedRealtime() + 2000L;
+            session.audioPcm = new byte[AUDIO_PCM_BYTES];
+            return null;
+        } catch (Exception e) {
+            if (codec != null)
+                releaseCodec(codec, started);
+            return "Recording without sound: the audio encoder could not start.";
+        }
     }
 
     private static void releaseCodec(MediaCodec codec, boolean started) {
@@ -364,6 +427,36 @@ public final class ScreenRecorder {
         String lastSavedName;
         boolean muxerFailed;
         final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+
+        MediaCodec audioCodec;
+        int audioSampleRate;
+        int audioChannels;
+        int audioFrameBytes;
+        MediaFormat audioFormat;
+        int audioTrackIndex = -1;
+        long audioFramesFed;
+        long audioBaseUs;
+        boolean audioBaseSet;
+        boolean audioFailed;
+        long audioDeadlineMs;
+        byte[] audioPcm;
+        int audioPcmPos;
+        int audioPcmLen;
+        final MediaCodec.BufferInfo audioInfo = new MediaCodec.BufferInfo();
+        final ArrayList<PendingSample> pending = new ArrayList<>();
+    }
+
+    /** A codec output sample held until the muxer knows both track formats. */
+    private static final class PendingSample {
+        final byte[] data;
+        final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        final boolean audio;
+
+        PendingSample(byte[] data, MediaCodec.BufferInfo src, boolean audio) {
+            this.data = data;
+            this.info.set(0, src.size, src.presentationTimeUs, src.flags);
+            this.audio = audio;
+        }
     }
 
     private static final class StopResult {
@@ -403,25 +496,31 @@ public final class ScreenRecorder {
 
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 session.outputFormat = session.codec.getOutputFormat();
-                if (!openMuxer(session)) {
-                    stopMessage = "Recording stopped: cannot write to storage.";
-                    if (!stopping) {
-                        nativeRequestStop();
-                        stopping = true;
-                        stopDeadline = now + STOP_TIMEOUT_MS;
-                    }
-                }
+                maybeOpenMuxer(session);
             } else if (index >= 0) {
                 boolean end = (session.info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                if (session.muxer != null && !end)
-                    writeSample(session, index);
+                if (!end)
+                    writeSample(session, index, false);
                 session.codec.releaseOutputBuffer(index, false);
                 if (end)
                     break;
             }
 
+            if (!stopping && session.audioCodec != null && session.audioFormat == null
+                    && SystemClock.elapsedRealtime() >= session.audioDeadlineMs) {
+                abortAudio(session);
+            }
+            serviceAudio(session);
+
             if (!stopping && session.muxerFailed) {
                 stopMessage = "Recording stopped: cannot write to storage.";
+                nativeRequestStop();
+                stopping = true;
+                stopDeadline = SystemClock.elapsedRealtime() + STOP_TIMEOUT_MS;
+            }
+
+            if (!stopping && session.audioFailed) {
+                stopMessage = "Recording stopped: the audio encoder failed.";
                 nativeRequestStop();
                 stopping = true;
                 stopDeadline = SystemClock.elapsedRealtime() + STOP_TIMEOUT_MS;
@@ -458,32 +557,173 @@ public final class ScreenRecorder {
         return new StopResult(stopMessage, false);
     }
 
-    private void writeSample(Session session, int index) {
-        if ((session.info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0)
+    private void serviceAudio(Session session) {
+        if (session.audioCodec == null || session.audioFailed)
             return;
-        int size = session.info.size;
+        feedAudio(session);
+        if (session.audioFailed)
+            return;
+        while (true) {
+            int index;
+            try {
+                index = session.audioCodec.dequeueOutputBuffer(session.audioInfo, 0L);
+            } catch (Exception e) {
+                session.audioFailed = true;
+                return;
+            }
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                session.audioFormat = session.audioCodec.getOutputFormat();
+                maybeOpenMuxer(session);
+            } else if (index >= 0) {
+                boolean end = (session.audioInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                if (!end)
+                    writeSample(session, index, true);
+                try {
+                    session.audioCodec.releaseOutputBuffer(index, false);
+                } catch (Exception ignored) {
+                }
+                if (end)
+                    return;
+            } else {
+                return;
+            }
+        }
+    }
+
+    /** Drops audio when the AAC encoder does not come up and keeps video running. */
+    private void abortAudio(Session session) {
+        if (session.audioCodec != null)
+            releaseCodec(session.audioCodec, true);
+        session.audioCodec = null;
+        session.audioTrackIndex = -1;
+        session.audioFailed = false;
+        maybeOpenMuxer(session);
+    }
+
+    /**
+     * Moves captured PCM from the native ring into the AAC encoder.
+     * Returns true when the ring and the Java buffer hold no more data.
+     */
+    private boolean feedAudio(Session session) {
+        if (session.audioCodec == null || session.audioFailed)
+            return true;
+        while (true) {
+            if (session.audioPcmPos >= session.audioPcmLen) {
+                int count = nativeAudioRead(session.audioPcm, session.audioPcm.length);
+                if (count <= 0) {
+                    session.audioPcmPos = 0;
+                    session.audioPcmLen = 0;
+                    return true;
+                }
+                if (!session.audioBaseSet) {
+                    session.audioBaseUs = nativeAudioStartOffsetUs();
+                    session.audioBaseSet = true;
+                }
+                session.audioPcmPos = 0;
+                session.audioPcmLen = count;
+            }
+            int index;
+            try {
+                index = session.audioCodec.dequeueInputBuffer(0L);
+            } catch (Exception e) {
+                session.audioFailed = true;
+                return true;
+            }
+            if (index < 0)
+                return false;
+            ByteBuffer input;
+            try {
+                input = session.audioCodec.getInputBuffer(index);
+            } catch (Exception e) {
+                session.audioFailed = true;
+                return true;
+            }
+            if (input == null) {
+                session.audioFailed = true;
+                return true;
+            }
+            input.clear();
+            int frameBytes = session.audioFrameBytes;
+            int capacity = input.capacity() / frameBytes * frameBytes;
+            int remaining = session.audioPcmLen - session.audioPcmPos;
+            if (capacity <= 0) {
+                session.audioFailed = true;
+                return true;
+            }
+            int take = Math.min(remaining, capacity);
+            input.put(session.audioPcm, session.audioPcmPos, take);
+            long ptsUs = audioPtsUs(session);
+            session.audioFramesFed += take / frameBytes;
+            session.audioPcmPos += take;
+            session.audioCodec.queueInputBuffer(index, 0, take, ptsUs, 0);
+        }
+    }
+
+    private long audioPtsUs(Session session) {
+        return session.audioBaseUs + session.audioFramesFed * 1000000L / session.audioSampleRate;
+    }
+
+    private void writeSample(Session session, int index, boolean audio) {
+        MediaCodec source = audio ? session.audioCodec : session.codec;
+        MediaCodec.BufferInfo info = audio ? session.audioInfo : session.info;
+        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0)
+            return;
+        int size = info.size;
         if (size <= 0)
             return;
-        java.nio.ByteBuffer buffer;
+        ByteBuffer buffer;
         try {
-            buffer = session.codec.getOutputBuffer(index);
+            buffer = source.getOutputBuffer(index);
         } catch (Exception e) {
             return;
         }
         if (buffer == null)
             return;
-        if (session.segmentBaseUs < 0L)
-            session.segmentBaseUs = session.info.presentationTimeUs;
-        session.info.presentationTimeUs = Math.max(0L, session.info.presentationTimeUs - session.segmentBaseUs);
-        try {
-            session.muxer.writeSampleData(session.trackIndex, buffer, session.info);
-        } catch (Exception e) {
-            session.muxerFailed = true;
+        if (session.muxer == null) {
+            if (session.pending.size() >= 30)
+                session.pending.remove(0);
+            byte[] copy = new byte[size];
+            buffer.position(info.offset);
+            buffer.get(copy, 0, size);
+            session.pending.add(new PendingSample(copy, info, audio));
             return;
         }
-        File file = session.currentFile;
-        if (file != null && file.length() >= SPLIT_BYTES)
-            rotateMuxer(session);
+        writeToMuxer(session, buffer, info, audio, true);
+    }
+
+    private void writeToMuxer(Session session, ByteBuffer buffer, MediaCodec.BufferInfo info,
+            boolean audio, boolean allowRotate) {
+        int track = audio ? session.audioTrackIndex : session.trackIndex;
+        if (track < 0)
+            return;
+        if (session.segmentBaseUs < 0L)
+            session.segmentBaseUs = info.presentationTimeUs;
+        info.presentationTimeUs = Math.max(0L, info.presentationTimeUs - session.segmentBaseUs);
+        try {
+            session.muxer.writeSampleData(track, buffer, info);
+        } catch (Exception e) {
+            if (audio)
+                session.audioFailed = true;
+            else
+                session.muxerFailed = true;
+            return;
+        }
+        if (allowRotate) {
+            File file = session.currentFile;
+            if (file != null && file.length() >= SPLIT_BYTES)
+                rotateMuxer(session);
+        }
+    }
+
+    private void maybeOpenMuxer(Session session) {
+        if (session.muxer != null)
+            return;
+        if (session.outputFormat == null)
+            return;
+        if (session.audioCodec != null && session.audioFormat == null)
+            return;
+        if (!openMuxer(session))
+            session.muxerFailed = true;
     }
 
     private boolean openMuxer(Session session) {
@@ -494,13 +734,18 @@ public final class ScreenRecorder {
         MediaMuxer muxer = null;
         try {
             muxer = new MediaMuxer(file.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int track = muxer.addTrack(session.outputFormat);
+            int videoTrack = muxer.addTrack(session.outputFormat);
+            int audioTrack = -1;
+            if (session.audioCodec != null && session.audioFormat != null)
+                audioTrack = muxer.addTrack(session.audioFormat);
             muxer.start();
             session.muxer = muxer;
-            session.trackIndex = track;
+            session.trackIndex = videoTrack;
+            session.audioTrackIndex = audioTrack;
             session.currentFile = file;
             session.segmentBaseUs = -1L;
             session.segmentIndex++;
+            flushPending(session);
             return true;
         } catch (Exception e) {
             if (muxer != null) {
@@ -510,6 +755,19 @@ public final class ScreenRecorder {
                 }
             }
             return false;
+        }
+    }
+
+    /** Writes samples that arrived while the muxer waited for both formats. */
+    private void flushPending(Session session) {
+        if (session.pending.isEmpty())
+            return;
+        ArrayList<PendingSample> list = new ArrayList<>(session.pending);
+        session.pending.clear();
+        for (PendingSample sample : list) {
+            if (session.muxer == null)
+                break;
+            writeToMuxer(session, ByteBuffer.wrap(sample.data), sample.info, sample.audio, false);
         }
     }
 
@@ -526,6 +784,7 @@ public final class ScreenRecorder {
         File file = session.currentFile;
         session.muxer = null;
         session.currentFile = null;
+        session.audioTrackIndex = -1;
         try {
             muxer.stop();
         } catch (Exception ignored) {
@@ -547,32 +806,84 @@ public final class ScreenRecorder {
         } catch (Exception ignored) {
         }
         long deadline = SystemClock.elapsedRealtime() + FINALIZE_TIMEOUT_MS;
-        boolean end = false;
-        while (!end && SystemClock.elapsedRealtime() < deadline) {
-            int index;
-            try {
-                index = session.codec.dequeueOutputBuffer(session.info, DEQUEUE_TIMEOUT_US);
-            } catch (Exception e) {
-                break;
-            }
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                session.outputFormat = session.codec.getOutputFormat();
-                if (session.muxer == null)
-                    openMuxer(session);
-            } else if (index >= 0) {
-                end = (session.info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                if (session.muxer != null && !end)
-                    writeSample(session, index);
+        boolean videoEnd = false;
+        boolean audioEnd = session.audioCodec == null || session.audioFailed;
+        boolean audioEosQueued = audioEnd;
+        while ((!videoEnd || !audioEnd) && SystemClock.elapsedRealtime() < deadline) {
+            if (!videoEnd) {
+                int index;
                 try {
-                    session.codec.releaseOutputBuffer(index, false);
-                } catch (Exception ignored) {
+                    index = session.codec.dequeueOutputBuffer(session.info, 0L);
+                } catch (Exception e) {
+                    videoEnd = true;
+                    index = MediaCodec.INFO_TRY_AGAIN_LATER;
+                }
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    session.outputFormat = session.codec.getOutputFormat();
+                    maybeOpenMuxer(session);
+                } else if (index >= 0) {
+                    videoEnd = (session.info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    if (!videoEnd)
+                        writeSample(session, index, false);
+                    try {
+                        session.codec.releaseOutputBuffer(index, false);
+                    } catch (Exception ignored) {
+                    }
                 }
             }
+            if (!audioEnd) {
+                boolean drained = feedAudio(session);
+                if (!audioEosQueued && drained && !session.audioFailed) {
+                    try {
+                        int index = session.audioCodec.dequeueInputBuffer(0L);
+                        if (index >= 0) {
+                            session.audioCodec.queueInputBuffer(index, 0, 0, audioPtsUs(session),
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            audioEosQueued = true;
+                        }
+                    } catch (Exception e) {
+                        session.audioFailed = true;
+                    }
+                }
+                while (!session.audioFailed) {
+                    int index;
+                    try {
+                        index = session.audioCodec.dequeueOutputBuffer(session.audioInfo, 0L);
+                    } catch (Exception e) {
+                        session.audioFailed = true;
+                        break;
+                    }
+                    if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        session.audioFormat = session.audioCodec.getOutputFormat();
+                        maybeOpenMuxer(session);
+                    } else if (index >= 0) {
+                        boolean end = (session.audioInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        if (!end)
+                            writeSample(session, index, true);
+                        try {
+                            session.audioCodec.releaseOutputBuffer(index, false);
+                        } catch (Exception ignored) {
+                        }
+                        if (end) {
+                            audioEnd = true;
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if (session.audioFailed)
+                    audioEnd = true;
+            }
+            if (!videoEnd || !audioEnd)
+                SystemClock.sleep(1L);
         }
         closeMuxer(session, true);
         if (session.surface != null)
             session.surface.release();
         releaseCodec(session.codec, true);
+        if (session.audioCodec != null)
+            releaseCodec(session.audioCodec, true);
     }
 
     private void scanFile(File file) {
@@ -596,6 +907,12 @@ public final class ScreenRecorder {
     }
 
     private static native long nativeSourceSize();
+
+    private static native long nativeAudioFormat();
+
+    private static native long nativeAudioStartOffsetUs();
+
+    private static native int nativeAudioRead(byte[] buffer, int size);
 
     private static native String nativeStart(Surface surface, int width, int height);
 
