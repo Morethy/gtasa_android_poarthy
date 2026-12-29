@@ -8,7 +8,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -179,14 +181,17 @@ final class TouchLayout {
             if (array == null)
                 return null;
             TouchLayout layout = new TouchLayout();
+            Set<String> ids = new HashSet<String>();
             for (int i = 0; i < array.length(); i++) {
                 JSONObject e = array.optJSONObject(i);
                 if (e == null)
                     continue;
                 Button b = new Button();
                 b.id = e.optString("id", "");
-                if (b.id.isEmpty())
-                    continue;
+                if (b.id.isEmpty() || !ids.add(b.id)) {
+                    b.id = newId();
+                    ids.add(b.id);
+                }
                 b.label = e.optString("label", "?");
                 b.key = e.optInt("key", 0);
                 b.mouse = e.optInt("mouse", -1);
@@ -232,8 +237,11 @@ final class TouchLayout {
         return layout;
     }
 
-    void save(SharedPreferences prefs) {
-        prefs.edit().putString(LauncherSettings.KEY_TOUCH_LAYOUT, toJson()).apply();
+    boolean save(SharedPreferences prefs) {
+        String json = toJson();
+        if (json.isEmpty())
+            return false;
+        return prefs.edit().putString(LauncherSettings.KEY_TOUCH_LAYOUT, json).commit();
     }
 
     private static float clamp(float v, float lo, float hi) {
@@ -373,14 +381,7 @@ final class TouchLayout {
         return b;
     }
 
-    private static String newId() {
+    static String newId() {
         return UUID.randomUUID().toString();
-    }
-
-    static void addNewButton(TouchLayout layout, Button b) {
-        b.id = newId();
-        b.opacity = 0.65f;
-        b.situations = SIT_ALL;
-        layout.buttons.add(b);
     }
 }

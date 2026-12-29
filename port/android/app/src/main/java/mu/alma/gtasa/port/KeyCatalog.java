@@ -317,6 +317,7 @@ final class KeyCatalog {
                 b.h = 0.13f;
             }
         }
+        b.id = TouchLayout.newId();
         b.x = 0.5f;
         b.y = 0.5f;
         return b;

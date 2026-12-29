@@ -1737,7 +1737,10 @@ public class GateActivity extends Activity {
     private void saveLayoutAndClose() {
         if (layoutEditor == null)
             return;
-        layoutEditor.layout().save(prefs);
+        if (!layoutEditor.layout().save(prefs)) {
+            toastLong("Could not save the touch layout. Try again.");
+            return;
+        }
         layoutEditor.markSaved();
         closeLayoutEditor();
         toast("Touch layout saved");
