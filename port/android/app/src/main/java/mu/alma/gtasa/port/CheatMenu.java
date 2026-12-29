@@ -1,7 +1,6 @@
 package mu.alma.gtasa.port;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -68,7 +67,6 @@ public final class CheatMenu {
     private static final int CMD_SET_TIME_SPEED = 41;
     private static final int CMD_SHOW_ALL_MAP_ICONS = 42;
     private static final int CMD_SPAWN_HEALTH_PICKUP = 43;
-    private static final int CMD_RESTORE_SAVED = 44;
 
     private static final int RESULT_OK = 1;
     private static final int RESULT_NO_VEHICLE = 2;
@@ -126,7 +124,6 @@ public final class CheatMenu {
     private final RelativeLayout parent;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final CheatButton trigger;
-    private final SharedPreferences prefs;
     private final String footerDefault = "Tap outside the panel to close";
     private final Runnable resetFooter = new Runnable() {
         @Override
@@ -206,17 +203,12 @@ public final class CheatMenu {
     private int timeSpeed = 1;
     private int vehicleHealth;
     private boolean hasSpawned;
-    private boolean restored;
-    private boolean restorePending;
-    private int savedMask;
     private int lastCommand;
     private int lastArg;
 
     public CheatMenu(Context context, RelativeLayout parent, boolean fpsVisible) {
         this.context = context;
         this.parent = parent;
-        prefs = context.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE);
-        savedMask = prefs.getInt(LauncherSettings.KEY_CHEAT_STATE, 0);
         Ui.init(context);
         trigger = new CheatButton(context, "Cheats");
         trigger.setStyle(CheatButton.STYLE_SECONDARY);
@@ -280,28 +272,13 @@ public final class CheatMenu {
         explosiveBullets = (value & (1 << 31)) != 0;
         canOpen = newCanOpen;
 
-        boolean pendingBefore = restorePending;
-        if (canOpen && !restored) {
-            restored = true;
-            int saved = prefs.getInt(LauncherSettings.KEY_CHEAT_STATE, 0);
-            if (saved != 0) {
-                savedMask = saved;
-                restorePending = true;
-                send(CMD_RESTORE_SAVED, saved);
-            }
-        }
-
         if (open && !canOpen) {
             close();
         } else if (open && result != 0) {
             showResult(result);
         }
-        if (pendingBefore && result != 0)
-            restorePending = false;
         updateStateUi();
         trigger.setVisibility((canOpen && !open) ? View.VISIBLE : View.GONE);
-        if (canOpen && !pendingBefore && !restorePending)
-            saveToggles();
     }
 
     public void onState2(int value) {
@@ -320,59 +297,6 @@ public final class CheatMenu {
             vehicleHealth = 100;
         hasSpawned = (value & (1 << 19)) != 0;
         updateStateUi();
-        if (canOpen && !restorePending)
-            saveToggles();
-    }
-
-    private int toggleMask() {
-        int mask = 0;
-        if (neverWanted)
-            mask |= 1;
-        if (infiniteSprint)
-            mask |= 2;
-        if (infiniteAmmo)
-            mask |= 4;
-        if (unbreakable)
-            mask |= 8;
-        if (wantedLock) {
-            mask |= 16;
-            mask |= (wantedLevel & 7) << 5;
-        }
-        if (superPunch)
-            mask |= 1 << 8;
-        if (noFallDrown)
-            mask |= 1 << 9;
-        mask |= (runSpeed & 3) << 10;
-        if (freeze)
-            mask |= 1 << 12;
-        if (flyCars)
-            mask |= 1 << 13;
-        if (lockDoors)
-            mask |= 1 << 14;
-        if (noReload)
-            mask |= 1 << 15;
-        if (explosiveBullets)
-            mask |= 1 << 16;
-        if (rapidFire)
-            mask |= 1 << 17;
-        if (riot)
-            mask |= 1 << 18;
-        mask |= (pedDensity & 3) << 19;
-        mask |= (trafficDensity & 3) << 21;
-        mask |= (timeSpeed & 3) << 23;
-        if (healthUp)
-            mask |= 1 << 25;
-        return mask;
-    }
-
-    private void saveToggles() {
-        if (!canOpen)
-            return;
-        int mask = toggleMask();
-        if (mask == savedMask)
-            return;
-        savedMask = mask;
-        prefs.edit().putInt(LauncherSettings.KEY_CHEAT_STATE, mask).apply();
     }
 
     private int dp(float value) {
@@ -609,9 +533,6 @@ public final class CheatMenu {
                 break;
             case CMD_SPAWN_HEALTH_PICKUP:
                 message = "Health pickup spawned.";
-                break;
-            case CMD_RESTORE_SAVED:
-                message = "Cheats restored.";
                 break;
             default:
                 message = "Done.";

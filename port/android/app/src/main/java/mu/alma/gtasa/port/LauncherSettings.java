@@ -11,7 +11,6 @@ final class LauncherSettings {
     static final String KEY_CONTROLS = "show_controls";
     static final String KEY_FPS = "fps_counter";
     static final String KEY_CHEATS = "cheat_menu";
-    static final String KEY_CHEAT_STATE = "cheat_state";
     static final String KEY_AUDIO = "audio";
     static final String KEY_TOUCH_LAYOUT = "touch_layout_v3";
     static final String KEY_JOYSTICK = "joystick";

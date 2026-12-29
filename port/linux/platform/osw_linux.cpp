@@ -1589,6 +1589,17 @@ static void HandleEvent(const PortEvent &event)
 
 extern "C" void PortCheatTick(void);  // platform/cheat_tools.cpp
 extern "C" void PortCheatLateTick(void);  // platform/cheat_tools.cpp
+extern "C" void PortCheatRunBegin(void);  // platform/cheat_tools.cpp
+extern "C" void PortCheatRunEnd(void);  // platform/cheat_tools.cpp
+extern "C" void PortCheatResetForRestart(void);  // platform/cheat_tools.cpp
+extern "C" void PortCheatAfterLoad(void);  // platform/cheat_tools.cpp
+
+// Creates the cheat run at gtasa_main's entry and frees it on every return path.
+struct CheatRunScope
+{
+    CheatRunScope() { PortCheatRunBegin(); }
+    ~CheatRunScope() { PortCheatRunEnd(); }
+};
 
 void MessageLoop()
 {
@@ -1973,6 +1984,7 @@ extern "C" int gtasa_main(int argc, char **argv)
 int main(int argc, char **argv)
 #endif
 {
+    CheatRunScope cheatRun;
     bool8 firstRun = true;
     RwV2d pos;
     uint32 lastState = ~0u;
@@ -2343,12 +2355,14 @@ int main(int argc, char **argv)
             break;
 
         CCheat::ResetCheats();
+        PortCheatResetForRestart();
         CPad::StopPadsShaking();
         CTimer::Stop();
         if (FrontEndMenuManager.WantsToLoad) {
             CGame::ShutDownForRestart();
             CGame::InitialiseWhenRestarting();
             FrontEndMenuManager.WantsToLoad = false;
+            PortCheatAfterLoad();
         } else if (firstRun) {
             CTimer::Stop();
             gGameState = FrontEndMenuManager.m_field5e == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
