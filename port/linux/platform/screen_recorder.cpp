@@ -42,7 +42,7 @@
 typedef void *RecorderSync;
 typedef RecorderSync (*CreateSyncProc)(EGLDisplay, EGLenum, const EGLint *);
 typedef EGLint (*ClientWaitSyncProc)(EGLDisplay, RecorderSync, EGLint, uint64_t);
-typedef EGLboolean (*DestroySyncProc)(EGLDisplay, RecorderSync);
+typedef EGLBoolean (*DestroySyncProc)(EGLDisplay, RecorderSync);
 typedef void (*PresentationTimeProc)(EGLDisplay, EGLSurface, int64_t);
 
 #define REC_SLOT_FREE 0
