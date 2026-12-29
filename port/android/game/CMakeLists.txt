@@ -186,6 +186,7 @@ set(PLATFORM_SOURCES
     ${PORT_LINUX}/platform/asi_loader.cpp
     ${PORT_LINUX}/platform/mission_tools.cpp
     ${PORT_LINUX}/platform/cheat_tools.cpp
+    ${PORT_LINUX}/platform/screen_recorder.cpp
     ${PORT_LINUX}/platform/shadow_quality.cpp
     ${PORT_LINUX}/audio/dsound_openal.cpp
     ${REPO_ROOT}/port/android/platform/android_compat.c

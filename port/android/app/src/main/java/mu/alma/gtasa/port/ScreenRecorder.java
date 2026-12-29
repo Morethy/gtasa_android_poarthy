@@ -1,0 +1,609 @@
+package mu.alma.gtasa.port;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.media.MediaScannerConnection;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.StatFs;
+import android.os.SystemClock;
+import android.util.Range;
+import android.view.Surface;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Records the game's frames to MP4 with the Android hardware encoder.
+ *
+ * The native side copies the game's back buffer into one of three shared
+ * textures and draws it into the encoder's input surface on its own thread.
+ * This class configures the codec and muxer and drains the codec's output on
+ * its own worker thread, so the game's GL thread never waits for the codec.
+ * F9 toggles recording from the native key handler.
+ */
+public final class ScreenRecorder {
+
+    public interface Listener {
+        void onRecorderActiveChanged(boolean active);
+
+        void onRecorderPermissionRequired();
+    }
+
+    private static final int FPS_CAP = 60;
+    private static final long MIN_FREE_BYTES = 200L * 1024L * 1024L;
+    private static final long SPLIT_BYTES = 3800000000L;
+    private static final long STOP_TIMEOUT_MS = 2000L;
+    private static final long FINALIZE_TIMEOUT_MS = 1500L;
+    private static final long PAUSE_JOIN_TIMEOUT_MS = 4000L;
+    private static final long DEQUEUE_TIMEOUT_US = 10000L;
+    private static final long STORAGE_CHECK_MS = 1000L;
+    private static final String RECORDINGS_DIR = "GTA-SA/Recordings";
+
+    private static final List<Object> LEAKED_ON_TIMEOUT = new ArrayList<>();
+
+    private final Context context;
+    private final Listener listener;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object lock = new Object();
+
+    private Thread worker;
+    private boolean stopRequested;
+
+    public ScreenRecorder(Context context, Listener listener) {
+        this.context = context.getApplicationContext();
+        this.listener = listener;
+    }
+
+    /** F9: start a recording, or stop the current one. */
+    public void toggle() {
+        synchronized (lock) {
+            if (worker == null) {
+                stopRequested = false;
+                worker = new Thread(this::run, "ScreenRecorder");
+                worker.start();
+            } else {
+                stopRequested = true;
+                lock.notifyAll();
+            }
+        }
+    }
+
+    /** Stops recording on pause. Waits a bounded time and never hangs the UI. */
+    public void stopForPause() {
+        Thread thread;
+        synchronized (lock) {
+            if (worker == null)
+                return;
+            stopRequested = true;
+            lock.notifyAll();
+            thread = worker;
+        }
+        try {
+            thread.join(PAUSE_JOIN_TIMEOUT_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private boolean isStopRequested() {
+        synchronized (lock) {
+            return stopRequested;
+        }
+    }
+
+    private boolean hasStoragePermission() {
+        if (Build.VERSION.SDK_INT >= 30)
+            return Environment.isExternalStorageManager();
+        return context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void run() {
+        Session session = null;
+        boolean timedOut = false;
+        String stopMessage = null;
+        boolean sessionActive = false;
+        try {
+            if (!hasStoragePermission()) {
+                if (Build.VERSION.SDK_INT <= 29)
+                    mainHandler.post(() -> listener.onRecorderPermissionRequired());
+                else
+                    postMessage("Screen recording needs storage access. Allow it in the launcher.");
+                return;
+            }
+            if (!prepareDirectory())
+                return;
+
+            session = startSession();
+            if (session == null)
+                return;
+
+            sessionActive = true;
+            setActive(true);
+            StopResult result = recordLoop(session);
+            stopMessage = result.message;
+            timedOut = result.timedOut;
+        } catch (Exception e) {
+            stopMessage = "Recording stopped: " + e.getMessage();
+        } finally {
+            if (session != null) {
+                if (!timedOut) {
+                    finishCodec(session);
+                } else {
+                    closeMuxer(session, true);
+                    // Keep the codec and surface alive for the abandoned encoder thread.
+                    synchronized (LEAKED_ON_TIMEOUT) {
+                        LEAKED_ON_TIMEOUT.add(session.codec);
+                        LEAKED_ON_TIMEOUT.add(session.surface);
+                    }
+                }
+                if (stopMessage != null)
+                    postMessage(stopMessage);
+                else
+                    postSavedMessage(session.lastSavedName);
+            }
+            synchronized (lock) {
+                worker = null;
+                stopRequested = false;
+            }
+            if (sessionActive)
+                setActive(false);
+        }
+    }
+
+    private boolean prepareDirectory() {
+        File dir = recordingsDir();
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            postMessage("Screen recording failed: cannot create " + dir.getAbsolutePath());
+            return false;
+        }
+        if (!dir.canWrite()) {
+            postMessage("Screen recording is off: no write access to " + dir.getAbsolutePath());
+            return false;
+        }
+        if (availableBytes(dir) < MIN_FREE_BYTES) {
+            postMessage("Screen recording is off: not enough free storage.");
+            return false;
+        }
+        return true;
+    }
+
+    private File recordingsDir() {
+        return new File(Environment.getExternalStorageDirectory(), RECORDINGS_DIR);
+    }
+
+    private static long availableBytes(File dir) {
+        try {
+            return new StatFs(dir.getAbsolutePath()).getAvailableBytes();
+        } catch (Exception e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    private Session startSession() {
+        long size = nativeSourceSize();
+        int sourceWidth = (int) (size >>> 32);
+        int sourceHeight = (int) size;
+        if (sourceWidth <= 0 || sourceHeight <= 0) {
+            postMessage("Screen recording is not ready yet. Press F9 again.");
+            return null;
+        }
+
+        List<Attempt> attempts = buildAttempts(sourceWidth, sourceHeight);
+        if (attempts.isEmpty()) {
+            postMessage("Screen recording is not supported by this device's video encoder.");
+            return null;
+        }
+
+        String lastError = null;
+        for (Attempt attempt : attempts) {
+            MediaCodec codec = null;
+            Surface surface = null;
+            boolean started = false;
+            boolean keep = false;
+            try {
+                codec = MediaCodec.createByCodecName(attempt.codecName);
+                MediaFormat format = MediaFormat.createVideoFormat(attempt.mime, attempt.width, attempt.height);
+                format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                        MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                format.setInteger(MediaFormat.KEY_BIT_RATE, attempt.bitrate);
+                format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS_CAP);
+                format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                surface = codec.createInputSurface();
+                codec.start();
+                started = true;
+                String error = nativeStart(surface, attempt.width, attempt.height);
+                if (error == null) {
+                    Session session = new Session();
+                    session.codec = codec;
+                    session.surface = surface;
+                    session.width = attempt.width;
+                    session.height = attempt.height;
+                    session.dir = recordingsDir();
+                    session.baseName = "rec_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                            .format(new Date());
+                    keep = true;
+                    return session;
+                }
+                lastError = error;
+            } catch (Exception e) {
+                lastError = "Recording failed: " + e.getMessage();
+            } finally {
+                if (!keep) {
+                    if (surface != null)
+                        surface.release();
+                    if (codec != null)
+                        releaseCodec(codec, started);
+                }
+            }
+        }
+        postMessage(lastError != null ? lastError
+                : "Screen recording is not supported by this device's video encoder.");
+        return null;
+    }
+
+    private static void releaseCodec(MediaCodec codec, boolean started) {
+        try {
+            if (started)
+                codec.stop();
+        } catch (Exception ignored) {
+        }
+        try {
+            codec.release();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static final class Attempt {
+        final String codecName;
+        final String mime;
+        final int width;
+        final int height;
+        final int bitrate;
+
+        Attempt(String codecName, String mime, int width, int height, int bitrate) {
+            this.codecName = codecName;
+            this.mime = mime;
+            this.width = width;
+            this.height = height;
+            this.bitrate = bitrate;
+        }
+    }
+
+    /**
+     * Encoder candidates, best first: HEVC then H.264 at the full size, then
+     * lower sizes, and a lower bitrate for each size. Only sizes and rates the
+     * codec reports as supported are tried.
+     */
+    private static List<Attempt> buildAttempts(int sourceWidth, int sourceHeight) {
+        List<Attempt> attempts = new ArrayList<>();
+        String[] mimes = {"video/hevc", "video/avc"};
+        double[] scales = {1.0, 0.75, 0.5};
+        MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
+
+        for (double scale : scales) {
+            for (String mime : mimes) {
+                for (MediaCodecInfo info : infos) {
+                    if (!info.isEncoder() || !supportsType(info, mime))
+                        continue;
+                    MediaCodecInfo.VideoCapabilities caps;
+                    try {
+                        MediaCodecInfo.CodecCapabilities codecCaps = info.getCapabilitiesForType(mime);
+                        caps = codecCaps.getVideoCapabilities();
+                    } catch (Exception e) {
+                        continue;
+                    }
+                    if (caps == null)
+                        continue;
+                    int alignW = Math.max(1, caps.getWidthAlignment());
+                    int alignH = Math.max(1, caps.getHeightAlignment());
+                    int width = ((int) Math.floor(sourceWidth * scale) / alignW) * alignW;
+                    int height = ((int) Math.floor(sourceHeight * scale) / alignH) * alignH;
+                    if (width <= 0 || height <= 0)
+                        continue;
+                    try {
+                        if (!caps.isSizeSupported(width, height)
+                                || !caps.areSizeAndRateSupported(width, height, FPS_CAP))
+                            continue;
+                        Range<Integer> bitrateRange = caps.getBitrateRange();
+                        long pixels = (long) width * height;
+                        long wanted = pixels * ("video/hevc".equals(mime) ? 6L : 8L);
+                        int high = clampBitrate(wanted, bitrateRange);
+                        attempts.add(new Attempt(info.getName(), mime, width, height, high));
+                        int low = clampBitrate(wanted * 2L / 3L, bitrateRange);
+                        if (low != high)
+                            attempts.add(new Attempt(info.getName(), mime, width, height, low));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return attempts;
+    }
+
+    private static boolean supportsType(MediaCodecInfo info, String mime) {
+        for (String type : info.getSupportedTypes()) {
+            if (mime.equals(type))
+                return true;
+        }
+        return false;
+    }
+
+    private static int clampBitrate(long value, Range<Integer> range) {
+        long lower = range.getLower();
+        long upper = range.getUpper();
+        long clamped = Math.max(lower, Math.min(upper, value));
+        return (int) clamped;
+    }
+
+    private static final class Session {
+        MediaCodec codec;
+        Surface surface;
+        int width;
+        int height;
+        File dir;
+        String baseName;
+        MediaMuxer muxer;
+        File currentFile;
+        MediaFormat outputFormat;
+        int trackIndex;
+        long segmentBaseUs = -1L;
+        int segmentIndex;
+        String lastSavedName;
+        boolean muxerFailed;
+        final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+    }
+
+    private static final class StopResult {
+        final String message;
+        final boolean timedOut;
+
+        StopResult(String message, boolean timedOut) {
+            this.message = message;
+            this.timedOut = timedOut;
+        }
+    }
+
+    private StopResult recordLoop(Session session) {
+        boolean stopping = false;
+        long stopDeadline = 0L;
+        long nextStorageCheck = SystemClock.elapsedRealtime() + STORAGE_CHECK_MS;
+        String stopMessage = null;
+
+        while (true) {
+            long now = SystemClock.elapsedRealtime();
+            if (!stopping && isStopRequested()) {
+                nativeRequestStop();
+                stopping = true;
+                stopDeadline = now + STOP_TIMEOUT_MS;
+            }
+
+            int index;
+            try {
+                index = session.codec.dequeueOutputBuffer(session.info, DEQUEUE_TIMEOUT_US);
+            } catch (Exception e) {
+                stopMessage = "Recording stopped: the video encoder failed.";
+                nativeRequestStop();
+                stopping = true;
+                stopDeadline = now + STOP_TIMEOUT_MS;
+                index = MediaCodec.INFO_TRY_AGAIN_LATER;
+            }
+
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                session.outputFormat = session.codec.getOutputFormat();
+                if (!openMuxer(session)) {
+                    stopMessage = "Recording stopped: cannot write to storage.";
+                    if (!stopping) {
+                        nativeRequestStop();
+                        stopping = true;
+                        stopDeadline = now + STOP_TIMEOUT_MS;
+                    }
+                }
+            } else if (index >= 0) {
+                boolean end = (session.info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                if (session.muxer != null && !end)
+                    writeSample(session, index);
+                session.codec.releaseOutputBuffer(index, false);
+                if (end)
+                    break;
+            }
+
+            if (!stopping && session.muxerFailed) {
+                stopMessage = "Recording stopped: cannot write to storage.";
+                nativeRequestStop();
+                stopping = true;
+                stopDeadline = SystemClock.elapsedRealtime() + STOP_TIMEOUT_MS;
+            }
+
+            if (!nativeIsActive()) {
+                String error = nativeTakeError();
+                if (error != null && !error.isEmpty() && stopMessage == null)
+                    stopMessage = error;
+                break;
+            }
+
+            now = SystemClock.elapsedRealtime();
+            if (stopping && now >= stopDeadline) {
+                nativeAbandon();
+                return new StopResult(
+                        stopMessage != null ? stopMessage : "Recording stopped after a timeout.", true);
+            }
+
+            if (!stopping && now >= nextStorageCheck) {
+                nextStorageCheck = now + STORAGE_CHECK_MS;
+                if (availableBytes(session.dir) < MIN_FREE_BYTES) {
+                    stopMessage = "Recording stopped: storage is full.";
+                    nativeRequestStop();
+                    stopping = true;
+                    stopDeadline = now + STOP_TIMEOUT_MS;
+                }
+            }
+        }
+
+        if (!stopping) {
+            nativeRequestStop();
+        }
+        return new StopResult(stopMessage, false);
+    }
+
+    private void writeSample(Session session, int index) {
+        if ((session.info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0)
+            return;
+        int size = session.info.size;
+        if (size <= 0)
+            return;
+        java.nio.ByteBuffer buffer;
+        try {
+            buffer = session.codec.getOutputBuffer(index);
+        } catch (Exception e) {
+            return;
+        }
+        if (buffer == null)
+            return;
+        if (session.segmentBaseUs < 0L)
+            session.segmentBaseUs = session.info.presentationTimeUs;
+        session.info.presentationTimeUs = Math.max(0L, session.info.presentationTimeUs - session.segmentBaseUs);
+        try {
+            session.muxer.writeSampleData(session.trackIndex, buffer, session.info);
+        } catch (Exception e) {
+            session.muxerFailed = true;
+            return;
+        }
+        File file = session.currentFile;
+        if (file != null && file.length() >= SPLIT_BYTES)
+            rotateMuxer(session);
+    }
+
+    private boolean openMuxer(Session session) {
+        if (session.outputFormat == null)
+            return false;
+        String suffix = session.segmentIndex == 0 ? "" : "_" + (session.segmentIndex + 1);
+        File file = new File(session.dir, session.baseName + suffix + ".mp4");
+        MediaMuxer muxer = null;
+        try {
+            muxer = new MediaMuxer(file.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int track = muxer.addTrack(session.outputFormat);
+            muxer.start();
+            session.muxer = muxer;
+            session.trackIndex = track;
+            session.currentFile = file;
+            session.segmentBaseUs = -1L;
+            session.segmentIndex++;
+            return true;
+        } catch (Exception e) {
+            if (muxer != null) {
+                try {
+                    muxer.release();
+                } catch (Exception ignored) {
+                }
+            }
+            return false;
+        }
+    }
+
+    private void rotateMuxer(Session session) {
+        closeMuxer(session, true);
+        if (!openMuxer(session))
+            session.muxerFailed = true;
+    }
+
+    private void closeMuxer(Session session, boolean scan) {
+        if (session.muxer == null)
+            return;
+        MediaMuxer muxer = session.muxer;
+        File file = session.currentFile;
+        session.muxer = null;
+        session.currentFile = null;
+        try {
+            muxer.stop();
+        } catch (Exception ignored) {
+        }
+        try {
+            muxer.release();
+        } catch (Exception ignored) {
+        }
+        if (file != null && file.length() > 0) {
+            session.lastSavedName = file.getName();
+            if (scan)
+                scanFile(file);
+        }
+    }
+
+    private void finishCodec(Session session) {
+        try {
+            session.codec.signalEndOfInputStream();
+        } catch (Exception ignored) {
+        }
+        long deadline = SystemClock.elapsedRealtime() + FINALIZE_TIMEOUT_MS;
+        boolean end = false;
+        while (!end && SystemClock.elapsedRealtime() < deadline) {
+            int index;
+            try {
+                index = session.codec.dequeueOutputBuffer(session.info, DEQUEUE_TIMEOUT_US);
+            } catch (Exception e) {
+                break;
+            }
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                session.outputFormat = session.codec.getOutputFormat();
+                if (session.muxer == null)
+                    openMuxer(session);
+            } else if (index >= 0) {
+                end = (session.info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                if (session.muxer != null && !end)
+                    writeSample(session, index);
+                try {
+                    session.codec.releaseOutputBuffer(index, false);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        closeMuxer(session, true);
+        if (session.surface != null)
+            session.surface.release();
+        releaseCodec(session.codec, true);
+    }
+
+    private void scanFile(File file) {
+        String path = file.getAbsolutePath();
+        mainHandler.post(() -> MediaScannerConnection.scanFile(
+                context, new String[]{path}, new String[]{"video/mp4"}, null));
+    }
+
+    private void setActive(boolean value) {
+        mainHandler.post(() -> listener.onRecorderActiveChanged(value));
+    }
+
+    private void postMessage(String message) {
+        mainHandler.post(() -> android.widget.Toast.makeText(context, message,
+                android.widget.Toast.LENGTH_LONG).show());
+    }
+
+    private void postSavedMessage(String name) {
+        if (name != null)
+            postMessage("Recording saved: " + name);
+    }
+
+    private static native long nativeSourceSize();
+
+    private static native String nativeStart(Surface surface, int width, int height);
+
+    private static native void nativeRequestStop();
+
+    private static native boolean nativeIsActive();
+
+    private static native String nativeTakeError();
+
+    private static native void nativeAbandon();
+}

@@ -1533,6 +1533,10 @@ extern "C" void gtaTranslateShiftKey(RsKeyCodes *ck, int down)
         RsKeyboardEventHandler(rsKEYUP, ck);
 }
 
+#if defined(__ANDROID__)
+extern "C" void PortRecorderRequestToggle(void);  // platform/screen_recorder.cpp
+#endif
+
 // MainWndProc's cases, for the window layer's events
 static void HandleEvent(const PortEvent &event)
 {
@@ -1568,6 +1572,13 @@ static void HandleEvent(const PortEvent &event)
         }
         break;
     case PORT_EVENT_KEY: {
+#if defined(__ANDROID__)
+        if (event.key == rsF9) {
+            if (event.down)
+                PortRecorderRequestToggle();
+            break;
+        }
+#endif
         RsKeyCodes ck = (RsKeyCodes)event.key;
         if (ck != rsNULL)
             RsKeyboardEventHandler(event.down ? rsKEYDOWN : rsKEYUP, &ck);

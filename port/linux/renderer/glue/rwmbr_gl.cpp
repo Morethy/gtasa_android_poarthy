@@ -23,6 +23,12 @@
 #include "fxaa_glsl.h"
 #include "renderer_glue.h"
 
+#if defined(__ANDROID__)
+extern "C" void PortRecorderNoteFrame(int width, int height);
+extern "C" int PortRecorderBeginCapture(int *slot, GLuint *framebuffer, GLuint *texture, int *width, int *height);
+extern "C" void PortRecorderEndCapture(int slot, int submitted);
+#endif
+
 // EGL's, which RQES2State asks for an extension's function: SDL's context gives it
 #if defined(__ANDROID__)
 // Android links libEGL itself, and RQES2State.cpp includes <EGL/egl.h>: the real eglGetProcAddress is used, and
@@ -440,7 +446,7 @@ void UpdateRampTable()
 
 // on the GL thread, in place of the swap's blit: the back buffer (source: it or its resolve) into the window's
 // rectangle through the ramp and FXAA, or false if the ramp is the identity and FXAA off (the caller blits)
-bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum filter)
+bool BlitThroughRamp(GLuint source, GLuint targetFramebuffer, int x, int y, int width, int height, GLenum filter)
 {
     GLint savedActive, savedTextures[2], savedProgram, savedBuffer;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &savedActive);
@@ -505,7 +511,7 @@ bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum 
     glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer0);
     glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &pointer0);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
     glViewport(x, y, width, height);
     glUseProgram(fxaaOn ? fxaaProgram : rampProgram);
     if (fxaaOn)
@@ -545,11 +551,78 @@ bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum 
     return true;
 }
 
+#if defined(__ANDROID__)
+// Copies this frame into a recorder slot. The game's GL thread only queues GL
+// work here; the encoder's own thread waits on the fence and encodes it.
+void CaptureForRecorder(GLuint source, int width, int height)
+{
+    int slot;
+    GLuint target, texture;
+    int encWidth, encHeight;
+    if (!PortRecorderBeginCapture(&slot, &target, &texture, &encWidth, &encHeight))
+        return;
+
+    GLint savedDraw = 0, savedRead = 0, savedFbo = 0;
+    GLint viewport[4] = {0, 0, 0, 0};
+    if (blitFramebuffer) {
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &savedDraw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &savedRead);
+    } else {
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &savedFbo);
+    }
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+        glDisable(GL_SCISSOR_TEST);
+
+    bool drawn = false;
+    GLenum filter = width == encWidth && height == encHeight ? GL_NEAREST : GL_LINEAR;
+    if (blitFramebuffer) {
+        if (BlitThroughRamp(source, target, 0, 0, encWidth, encHeight, filter)) {
+            drawn = true;
+        } else {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+            glViewport(0, 0, encWidth, encHeight);
+            blitFramebuffer(0, 0, width, height, 0, 0, encWidth, encHeight, GL_COLOR_BUFFER_BIT, filter);
+            drawn = true;
+        }
+    } else if (source == 0 && encWidth == width && encHeight == height) {
+        // GLES2 without glBlitFramebuffer: copy the window framebuffer into the slot texture.
+        GLint savedTexture = 0;
+        GLint savedActive = GL_TEXTURE0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &savedActive);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTexture);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, encWidth, encHeight);
+        glBindTexture(GL_TEXTURE_2D, savedTexture);
+        glActiveTexture(savedActive);
+        drawn = true;
+    }
+
+    if (blitFramebuffer) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, savedRead);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, savedDraw);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, savedFbo);
+    }
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    PortRecorderEndCapture(slot, drawn ? 1 : 0);
+}
+#endif
+
 }  // namespace
 void OS_ScreenSwapBuffers()
 {
     static int frame;
     static const bool windowShots = getenv("GTASA_PORT_SCREENSHOT_WINDOW") != NULL;
+#if defined(__ANDROID__)
+    PortRecorderNoteFrame(backWidth, backHeight);
+#endif
     // what the swap reads: the back buffer, resolved first if it's multisampled
     GLuint source = ReadableBackBuffer();
     if (source != backFramebuffer)
@@ -578,7 +651,7 @@ void OS_ScreenSwapBuffers()
             height = (int)((long long)windowWidth * backHeight / backWidth);
         int x = (windowWidth - width) / 2, y = (windowHeight - height) / 2;
         GLenum filter = width == backWidth && height == backHeight ? GL_NEAREST : GL_LINEAR;
-        if (!BlitThroughRamp(source, x, y, width, height, filter)) {
+        if (!BlitThroughRamp(source, 0, x, y, width, height, filter)) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
             blitFramebuffer(0, 0, backWidth, backHeight, x, y, x + width, y + height, GL_COLOR_BUFFER_BIT, filter);
         }
@@ -586,6 +659,9 @@ void OS_ScreenSwapBuffers()
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             Screenshot(frame - 1, windowWidth, windowHeight, "window");
         }
+#if defined(__ANDROID__)
+        CaptureForRecorder(source, backWidth, backHeight);
+#endif
         Swap();
         // a new video mode's size or antialiasing's count, from the next frame on
         if (backWidth != (int)OS_ScreenGetWidth() || backHeight != (int)OS_ScreenGetHeight() ||
@@ -595,8 +671,12 @@ void OS_ScreenSwapBuffers()
         glViewport(0, 0, backWidth, backHeight);
         if (scissor)
             glEnable(GL_SCISSOR_TEST);
-    } else
+    } else {
+#if defined(__ANDROID__)
+        CaptureForRecorder(source, backWidth, backHeight);
+#endif
         Swap();
+    }
 }
 
 bool PortRendererCreateContext()

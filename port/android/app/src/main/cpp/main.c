@@ -14,6 +14,8 @@
 #include <SDL.h>
 
 #include <android/log.h>
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
 #include <jni.h>
 
 #include <pthread.h>
@@ -71,6 +73,15 @@ extern void PortMissionDismissPrompt(void);
 extern void PortCheatSetEnabled(int enabled);
 extern void PortCheatCommand(int command, int arg);
 
+/* Screen recorder (platform/screen_recorder.cpp). ScreenRecorder.java owns the codec and muxer. */
+extern long long PortRecorderSourceSize(void);
+extern int PortRecorderStart(ANativeWindow *window, int width, int height);
+extern void PortRecorderRequestStop(void);
+extern int PortRecorderIsActive(void);
+extern int PortRecorderTakeError(char *buffer, int size);
+extern void PortRecorderAbandon(void);
+extern void PortRecorderShutdown(void);
+
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeSetPaused(JNIEnv *env, jclass clazz, jboolean paused)
 {
     (void)env;
@@ -120,6 +131,60 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeCheatCommand(J
     (void)env;
     (void)clazz;
     PortCheatCommand((int)command, (int)arg);
+}
+
+JNIEXPORT jlong JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeSourceSize(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    return (jlong)PortRecorderSourceSize();
+}
+
+JNIEXPORT jstring JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeStart(JNIEnv *env, jclass clazz,
+                                                                             jobject surface, jint width, jint height)
+{
+    (void)clazz;
+    if (!surface)
+        return (*env)->NewStringUTF(env, "Recording failed: invalid video surface.");
+    ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
+    if (!window)
+        return (*env)->NewStringUTF(env, "Recording failed: invalid video surface.");
+    if (PortRecorderStart(window, (int)width, (int)height) == 0)
+        return NULL;
+    char error[256];
+    if (!PortRecorderTakeError(error, (int)sizeof(error)) || !error[0])
+        snprintf(error, sizeof(error), "Recording failed.");
+    return (*env)->NewStringUTF(env, error);
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeRequestStop(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    PortRecorderRequestStop();
+}
+
+JNIEXPORT jboolean JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeIsActive(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    return PortRecorderIsActive() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeTakeError(JNIEnv *env, jclass clazz)
+{
+    (void)clazz;
+    char error[256];
+    if (!PortRecorderTakeError(error, (int)sizeof(error)) || !error[0])
+        return NULL;
+    return (*env)->NewStringUTF(env, error);
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeAbandon(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    PortRecorderAbandon();
 }
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,
@@ -466,6 +531,7 @@ int main(int argc, char **argv)
     args[1] = NULL;
     result = gtasa_main(1, args);
 
+    PortRecorderShutdown();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "gtasa_main returned %d", result);
     return result;
 }

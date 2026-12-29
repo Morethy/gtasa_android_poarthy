@@ -1,7 +1,9 @@
 package mu.alma.gtasa.port;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -13,6 +15,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +32,7 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import mu.alma.gtasa.port.ui.Ui;
 
@@ -39,7 +43,7 @@ import org.libsdl.app.SDLActivity;
  * writes the player's settings to SharedPreferences and to launcher.conf, which
  * the native entry point reads before starting the game.
  */
-public class GameActivity extends SDLActivity implements SensorEventListener {
+public class GameActivity extends SDLActivity implements SensorEventListener, ScreenRecorder.Listener {
 
     private static final float GYRO_MOUSE_PER_RADIAN = 180f;
     private static final float GYRO_DEADZONE = 0.008f;
@@ -47,11 +51,15 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
     private static final long GYRO_ROTATION_CHECK_NS = 100000000L;
     private static final long MISSION_AUTO_CLOSE_MS = 10000L;
     private static final long MISSION_TICK_MS = 50L;
+    private static final int REQUEST_RECORD_STORAGE = 41;
 
     private TouchControlsView controls;
     private TextView fpsView;
     private CheatMenu cheatMenu;
     private boolean cheatsEnabled;
+    private ScreenRecorder recorder;
+    private TextView recorderView;
+    private boolean recordPermissionRequested;
     private LinearLayout missionCard;
     private MissionProgressView missionProgress;
     private final Handler missionHandler = new Handler(Looper.getMainLooper());
@@ -175,8 +183,54 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             mLayout.addView(fpsView, params);
         }
 
+        recorder = new ScreenRecorder(this, this);
+        if (mLayout != null) {
+            float density = getResources().getDisplayMetrics().density;
+            recorderView = new TextView(this);
+            recorderView.setText("REC");
+            recorderView.setTextColor(Color.WHITE);
+            recorderView.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(12f));
+            recorderView.setTypeface(Ui.SANS_SEMIBOLD, Typeface.NORMAL);
+            recorderView.setIncludeFontPadding(false);
+            recorderView.setPadding((int) (8 * density), (int) (3 * density),
+                    (int) (8 * density), (int) (3 * density));
+            recorderView.setBackground(Ui.rounded(0xCCD32F2F, 0x99FF6B6B, 8f, 1f));
+            recorderView.setVisibility(View.GONE);
+            RelativeLayout.LayoutParams recParams = new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            recParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            recParams.addRule(RelativeLayout.CENTER_HORIZONTAL);
+            recParams.topMargin = (int) (6 * density);
+            mLayout.addView(recorderView, recParams);
+        }
         if (mLayout != null && cheatsEnabled)
             cheatMenu = new CheatMenu(this, (RelativeLayout) mLayout, fpsView != null);
+    }
+
+    @Override
+    public void onRecorderActiveChanged(boolean active) {
+        if (recorderView != null)
+            recorderView.setVisibility(active ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    public void onRecorderPermissionRequired() {
+        if (recordPermissionRequested || Build.VERSION.SDK_INT > 29)
+            return;
+        recordPermissionRequested = true;
+        requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_RECORD_STORAGE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RECORD_STORAGE) {
+            recordPermissionRequested = false;
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, granted ? "Storage permission granted. Press F9 to record."
+                    : "Screen recording is off: storage permission was denied.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private static int clampSensitivity(int value) {
@@ -317,6 +371,10 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
             cheatMenu.onPause();
         stopGyro();
         pauseMissionCountdown();
+        if (recorder != null)
+            recorder.stopForPause();
+        if (recorderView != null)
+            recorderView.setVisibility(View.GONE);
         // Before Android destroys the window's surface: the render thread lets go of
         // the GL context here, and takes the new surface back in onResume. A context
         // still bound to the destroyed surface is what made the game come back black.
@@ -342,6 +400,8 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         stopGyro();
+        if (recorder != null)
+            recorder.stopForPause();
         if (cheatMenu != null)
             cheatMenu.destroy();
         nativeSetCheatsEnabled(false);
@@ -384,6 +444,12 @@ public class GameActivity extends SDLActivity implements SensorEventListener {
         if (command == COMMAND_USER + 4 && param instanceof Integer) {
             if (cheatMenu != null)
                 cheatMenu.onState2((Integer) param);
+            return true;
+        }
+        // F9 toggles the screen recorder. See platform/screen_recorder.cpp.
+        if (command == COMMAND_USER + 5) {
+            if (recorder != null)
+                recorder.toggle();
             return true;
         }
         return super.onUnhandledMessage(command, param);
