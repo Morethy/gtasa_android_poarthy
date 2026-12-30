@@ -56,6 +56,7 @@ import mu.alma.gtasa.port.ui.ActionRow;
 import mu.alma.gtasa.port.ui.BackdropFrameLayout;
 import mu.alma.gtasa.port.ui.BottomNavBar;
 import mu.alma.gtasa.port.ui.ChecklistRow;
+import mu.alma.gtasa.port.ui.CommunityServerView;
 import mu.alma.gtasa.port.ui.FolderChip;
 import mu.alma.gtasa.port.ui.Icons;
 import mu.alma.gtasa.port.ui.InfoRow;
@@ -88,7 +89,8 @@ public class GateActivity extends Activity {
     private static final int REQUEST_STORAGE = 1;
     private static final int REQUEST_IMPORT_SAVES = 2;
     private static final int REQUEST_ADD_MUSIC = 3;
-    private static final String DISCORD_URL = "https://discord.gg/q7F2nTwqey";
+    private static final String DISCORD_INVITE = "JERenbhD52";
+    private static final String ORIGINAL_DISCORD_INVITE = "q7F2nTwqey";
 
     private static final int TAB_FILES = 0;
     private static final int TAB_SAVES_MUSIC = 1;
@@ -1235,10 +1237,61 @@ public class GateActivity extends Activity {
 
     private void buildCommunityLeft(LinearLayout content) {
         addSectionHeader(content, "COMMUNITY", 0, 8, Ui.ACCENT_HEADER);
-        addActionRow(content, Icons.Icon.CHAT, "Join the official Discord",
-                "Updates, new builds and support", this::openDiscord);
-        addActionRow(content, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
-                "Copy the latest game log to the clipboard", this::copyLog);
+        CommunityServerView mainServer = new CommunityServerView(this,
+                R.drawable.discord_parethy, "OFFICIAL DISCORD", "Parethy",
+                "Updates, new builds and support", "Join server", Ui.DISCORD_ACCENT, false);
+        mainServer.setContentDescription("Join the Parethy Discord server. Official server. "
+                + "Updates, new builds and support.");
+        mainServer.setOnClickListener(v -> openInvite(DISCORD_INVITE));
+        content.addView(mainServer, matchWrap());
+
+        addBasedOnLink(content);
+
+        CommunityServerView originalServer = new CommunityServerView(this,
+                R.drawable.discord_gta_sa_ports, "ORIGINAL PORT", "GTA SA Ports",
+                "Original port by Yexclsv", "Visit original server",
+                Ui.DISCORD_CREDIT_ACCENT, true);
+        originalServer.setContentDescription("Based on GTA SA Ports, the original port by Yexclsv. "
+                + "Open the original Discord server.");
+        originalServer.setOnClickListener(v -> openInvite(ORIGINAL_DISCORD_INVITE));
+        content.addView(originalServer, matchWrap());
+
+        ActionRow logRow = new ActionRow(this, Icons.Icon.FILE_TEXT, "Copy log (port.log)",
+                "Copy the latest game log to the clipboard");
+        logRow.setOnClickListener(v -> copyLog());
+        LinearLayout.LayoutParams logLp = matchWrap();
+        logLp.topMargin = Ui.dpi(18f);
+        content.addView(logRow, logLp);
+    }
+
+    private void addBasedOnLink(LinearLayout content) {
+        addCommunityLine(content);
+        TextView pill = new TextView(this);
+        pill.setText("BASED ON");
+        pill.setTextColor(Ui.DISCORD_CREDIT_ACCENT);
+        pill.setTypeface(Ui.SANS_SEMIBOLD);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(9.5f));
+        pill.setLetterSpacing(0.12f);
+        pill.setIncludeFontPadding(false);
+        pill.setPadding(Ui.dpi(11f), Ui.dpi(4f), Ui.dpi(11f), Ui.dpi(4f));
+        pill.setBackground(Ui.rounded(Ui.withAlpha(Ui.DISCORD_CREDIT_ACCENT, 0.12f),
+                Ui.withAlpha(Ui.DISCORD_CREDIT_ACCENT, 0.45f), 999f, 1f));
+        pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pillLp.gravity = Gravity.CENTER_HORIZONTAL;
+        content.addView(pill, pillLp);
+        addCommunityLine(content);
+    }
+
+    private void addCommunityLine(LinearLayout content) {
+        View line = new View(this);
+        line.setBackgroundColor(Ui.DIVIDER);
+        line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Math.max(1, Ui.dpi(1f)), Ui.dpi(13f));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        content.addView(line, lp);
     }
 
     private void buildCommunityRight(LinearLayout content) {
@@ -1247,7 +1300,7 @@ public class GateActivity extends Activity {
         content.addView(new InfoRow(this, "Renderer", null, "OpenGL ES 2"), matchWrap());
         TextView about = footnote(
                 "Uses your own copy of GTA San Andreas v1.0. The APK ships no game files."
-                        + "\n\nSupport and updates: discord.gg/q7F2nTwqey");
+                        + "\n\nSupport and updates: discord.gg/" + DISCORD_INVITE);
         LinearLayout.LayoutParams lp = matchWrap();
         lp.topMargin = Ui.dpi(20f);
         content.addView(about, lp);
@@ -2218,13 +2271,14 @@ public class GateActivity extends Activity {
         }
     }
 
-    // ---- the community server ---------------------------------------------
+    // ---- the community servers --------------------------------------------
 
-    private void openDiscord() {
+    private void openInvite(String invite) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_URL)));
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://discord.gg/" + invite)));
         } catch (ActivityNotFoundException e) {
-            toastLong("No browser or Discord app found. The invite is discord.gg/q7F2nTwqey");
+            toastLong("No browser or Discord app found. The invite is discord.gg/" + invite);
         }
     }
 

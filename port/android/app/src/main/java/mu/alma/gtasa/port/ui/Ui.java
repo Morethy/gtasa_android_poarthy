@@ -99,6 +99,9 @@ public final class Ui {
     public static final int DESTRUCTIVE_SURFACE = 0x1AE06A5E;
     public static final int DESTRUCTIVE_BORDER = 0x59E06A5E;
 
+    public static final int DISCORD_ACCENT = 0xFFE8B39C;
+    public static final int DISCORD_CREDIT_ACCENT = 0xFFD98B6C;
+
     public static final int SNOW = 0xFFFFFFFF;
     public static final int SNOW_GROUND = 0xFFDEDEDE;
     public static final int SCENE_STAR = 0xFFEFEFEF;
