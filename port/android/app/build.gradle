@@ -19,8 +19,8 @@ android {
         applicationId 'mu.alma.gtasa.port'
         minSdk 24
         targetSdk 34
-        versionCode 26010507
-        versionName '26.1.8'
+        versionCode 27000001
+        versionName '27.0'
 
         ndk {
             abiFilters 'arm64-v8a'

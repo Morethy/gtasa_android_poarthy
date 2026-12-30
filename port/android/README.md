@@ -1,5 +1,7 @@
 # GTA SA Port — native Android arm64
 
+> This document covers the 1.0.x series. For version 27.0, see the root [README](../../README.md) and [RELEASE-27.0.md](../../RELEASE-27.0.md).
+
 A native Android port of the PC **GTA San Andreas 1.0** decompilation
 (`Yexclsv25/gtasa-pc-matching`). The APK contains **no game assets**: you
 supply your own PC GTA San Andreas 1.0 folder, and the port runs that data on

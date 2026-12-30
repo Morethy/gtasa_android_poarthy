@@ -1,14 +1,14 @@
 # GTA SA Android Touch
 
-A native arm64 Android port of the GTA San Andreas 1.0 PC decompilation, built around console-style touch controls and a layout editor. The APK contains the engine and the Android shell only. It does not download or include any Rockstar assets, and it runs the PC game files you supply.
+A native arm64 Android port of the GTA San Andreas 1.0 PC decompilation, built around on-screen PC keyboard and mouse controls, a layout editor, an optional cheat menu, and an F9 screen recorder. The APK contains the engine and the Android shell only. It does not download or include any Rockstar assets, and it runs the PC game files you supply.
 
 This repository also carries the PC matching decompilation that the port runs, plus native Linux and macOS builds.
 
 ## Download and install
 
-The current release is [26.1.2](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.2). Download `GTA-SA-Port-poarthy-26.1.2.apk` from its assets.
+The current release is [27.0](https://github.com/Morethy/gtasa_android_poarthy/releases/tag/27.0). Download `GTA-SA-Port-poarthy-27.0.apk` from its assets. The full change list is in [RELEASE-27.0.md](RELEASE-27.0.md).
 
-Versions use `YY.MAJOR.MINOR`: the two-digit year, then the major update, then the minor update or fix. `26.1.0` introduced the current gamepad interface as a preview; `26.1.1` was its first standard release. `26.1.2` removes the yellow contextual button labels.
+The 26.1.x releases used the `YY.MAJOR.MINOR` version format. Version 27.0 is the next major release and includes all changes since 26.1.2.
 
 | Requirement | Details |
 |---|---|
@@ -34,71 +34,70 @@ The launcher checks the game files before it starts. If something is missing, it
 
 Saves (`GTASAsf1.b` to `GTASAsf8.b`), `gta_sa.set`, `settings.ini` and the gallery live in `<game folder>/user`. The launcher can import and export saves from that folder. The **Add music** button copies MP3, OGG or WAV files into `<game folder>/user/User Tracks`, where the radio's **User Track Player** station plays them.
 
-`<game folder>/port.log` mirrors the game's output. The launcher's **Copy log** button copies the end of it, which is the first thing to send with a freeze report.
+Recordings from the F9 screen recorder are saved as MP4 files in `GTA-SA/Recordings` (default `/storage/emulated/0/GTA-SA/Recordings`).
 
-## What changed in 26.1.2
+`<game folder>/port.log` mirrors the game's output. Native and Java crash reports append to it. The Community tab's **Copy log (port.log)** button copies the end of it, which is the first thing to send with a freeze report. Desktop builds write native crash reports to `crash.log` as well.
 
-The yellow text labels above the contextual buttons in menus, the pause map, and cutscenes are removed. The buttons and their actions are unchanged. The pause map's Circle still places a waypoint.
+## What changed in 27.0
 
-## What changed in 26.1.1
+27.0 follows 26.1.2 and includes the work built as 26.1.3 through 26.1.8. The full list is in [RELEASE-27.0.md](RELEASE-27.0.md).
 
-The touch controls now follow the current screen. Only the controls that the screen uses are shown: on foot, in a vehicle, in a menu or the pause map, in a cutscene, and while a conversation waits for yes/no each get the set they need. Held buttons and the joystick survive vehicle entry and other state changes, so holding Cross through a vehicle entry keeps accelerating.
-
-The pause map is detected correctly, so its Circle button becomes MARK. The bottom-left HUD radar no longer takes waypoint taps: touching it does not set or clear a waypoint. The pause map's MARK action is unchanged.
-
-The gamepad button design from 26.1.0 is unchanged: dark rounded controls with a thin light rim, PlayStation glyphs for triangle, circle, cross and square, arrow glyphs for the D-pad, and a light ring joystick. The layout editor still uses the visible grid without an on/off button.
-
-Everything from 1.0.x and 1.1.x is still here: the User Track Player, the Shadows setting, saves in the game folder, the drag camera, mission retry and skip, the FPS counter, the resume fix, and native arm64 plugins with Ultimate ASI Loader's folder and `global.ini` rules.
+- **New launcher.** Snow scene, city skyline and palm trees, dark gray gradient palette, Passion One Black title, bundled Inter and JetBrains Mono fonts, custom icons, filled buttons without outlines, a new Play screen, and compact two-column settings pages. Text on the new button fills keeps contrast at 4.5:1 or more. The navigation now has Community, Display, Graphics, Audio, Recorder, Game files, Saves and music, and Touch controls. The FPS counter uses the neutral launcher theme.
+- **Community.** The Community tab has the official Parethy Discord server (<https://discord.gg/JERenbhD52>) and a BASED ON credit for the original GTA SA Ports server by Yexclsv (<https://discord.gg/q7F2nTwqey>). Both cards show embedded round server pictures and open their invites. About support text shows the Parethy invite.
+- **PC keyboard and mouse touch controls.** The PlayStation-style overlay is replaced by on-screen PC keys, mouse buttons, and wheel actions. Buttons show in the situations you choose: On foot, Driving, Car with hydraulics, Menu, Map, Cutscene, and Conversation. The joystick is optional and on by default; the default RMB button uses toggle mode.
+- **Layout editor.** Add any PC key, mouse button, or wheel action from the Keyboard, Navigation & Numpad and Mouse tabs. Move, resize, snap to grid, Undo, Redo, change Name, Size, Opacity, Mode (Hold or Toggle) and Show in situations, Duplicate or Delete. The joystick stays square.
+- **Optional cheat menu.** A Cheat menu switch on Display adds a Cheats button in game. The overlay runs without pausing and has Player, Vehicle, Weapons, and World tabs. Cheats reset on New Game and after loading a save.
+- **F9 screen recorder.** Press F9, or add an F9 touch button, to record the game picture and mixed game sound into `GTA-SA/Recordings`. It uses the hardware encoder, shows a REC badge that stays out of the video, splits long files, stops on pause or low storage, and has settings for codec, size, frame rate, quality, sound, audio bitrate, split size and time limit.
+- **Mission failed card.** A non-modal card at the top right offers Retry, Skip mission when allowed, and Not now. It closes after 10 seconds and lets touches outside go to the game.
+- **Gyro aiming and R3.** Gyro aiming turns the camera only while aiming, with separate horizontal and vertical sensitivity and invert switches. R3 appears in vehicles only when it has an action, including side jobs, hydraulics, landing gear, and Cropduster or Stuntplane controls.
+- **Crash reports.** Native and Java crashes now write device, build and stack details to `port.log` on Android (on `/sdcard` by default) and `crash.log` on desktop builds. The Android writer uses async-signal-safe writes.
+- **Fixes.** Fixed launcher startup flash, cutout strip, fullscreen setup before the decor view, dialog bounds, stuck press highlights, the Play spinner when the launcher is hidden, launcher redraw work, touch buttons vanishing after save, mouse button drags turning the camera, the recorder fence callback type, the storage permission flow for Android 10 and older, the cheat trigger and native cheat errors, Discord picture crop, and mission prompts. The temporary debug self-test code and debug APK build were removed.
 
 ## What works
 
 - The PC decompilation runs natively on arm64 with OpenGL ES 2. There is no x86 emulation and no Windows compatibility layer.
 - Menus, loading, the story, vehicles, weapons, missions, cutscenes, saves and the map run from your own PC data.
 - OpenAL Soft outputs through OpenSL ES. Ogg speech, radio and other streams decode with the vendored libogg and libvorbis. If a phone's audio output freezes the game, the launcher's **Sound** switch runs the silent null backend instead.
-- A virtual SDL game controller makes the game run in console mode even with no physical controller. A paired Bluetooth or USB controller is merged into the same pad 0, and the game's own Controller Setup menu works.
+- A paired Bluetooth or USB controller is merged into the same pad 0, and the game's own Controller Setup menu works. The touch overlay draws PC keyboard and mouse buttons with an optional analog joystick.
 - The User Track Player plays your own music as described above.
-- The launcher sets resolution, fullscreen, sound, FPS counter, on-screen controls, camera sensitivity, both camera invert axes, gyro aiming with separate horizontal and vertical sensitivity and invert axes, and Shadows. The layout editor handles the touch controls.
+- The launcher sets resolution, fullscreen, FPS counter, cheat menu, sound, on-screen controls, joystick, camera sensitivity, both camera invert axes, gyro aiming with separate horizontal and vertical sensitivity and invert axes, Shadows, and recorder settings. Game files, saves and music, controls, and the community and About details have their own pages.
 - Native arm64 plugins load from the game folder, `scripts/`, `plugins/` and `update/`, with `global.ini` options and name ordering. A plugin exports `InitializeASI`. Windows `.asi` and CLEO files do not load.
 
-The launcher's **Join the official Discord** button opens <https://discord.gg/q7F2nTwqey> for builds, updates and support.
+The Community tab links to the official **Parethy** Discord server at <https://discord.gg/JERenbhD52> for builds, updates and support. It also credits **GTA SA Ports** by Yexclsv at <https://discord.gg/q7F2nTwqey> as the original port.
 
 ## Touch controls
 
-The game runs with a virtual SDL game controller, so the console mapping works without a physical pad. The overlay draws the controls and nothing over the camera.
+The overlay shows PC keyboard and mouse buttons. Each button sends a real PC key, mouse button, or wheel action to the game, and shows only in the situations assigned to it. Drag on empty screen to turn the camera. The optional analog joystick handles movement and steering. A real controller still works alongside the touch controls.
 
-| Pad control | On foot | In a vehicle |
-|---|---|---|
-| Joystick half (left by default) | Move. Touch anywhere in its half and the base appears under the thumb. | Steer |
-| Drag on the other half | Turn the camera | Turn the camera |
-| Cross | Fire | Accelerate |
-| Square | Sprint | Brake / reverse |
-| Triangle | Jump | Handbrake |
-| Circle | Enter / exit a vehicle | Exit the vehicle |
-| D-pad (optional, add it in the editor) | Yes / no in conversations, menu navigation | Radio station and group commands |
-| L1 | Answer phone / alternate fire | Alternate fire |
-| R1 | Aim / lock target | Handbrake |
-| L2 | Cycle weapon left | Look left |
-| R2 | Cycle weapon right | Look right |
-| L3 | Duck | Horn |
-| R3 | Look behind | Side-job action, hydraulic or aircraft control, where available |
-| Select | Change camera | Change camera |
-| Start | Pause | Pause |
+Default buttons:
 
-In a vehicle, R3 is shown only when it has an action there: starting or operating a side job (Taxi, Paramedic, Firefighter, Vigilante, Burglary, Freight, Pimping or Bike Courier), hydraulic suspension, retractable landing gear, or the Cropduster/Stuntplane extras. In the PC front-end, the overlay sends the arrow keys, Enter and Escape that the menus already understand. The camera has no ring to draw, in the front-end or in play. A real controller still works alongside the touch pad.
+| Situation | Default buttons |
+|---|---|
+| All situations | Esc (pause and back) |
+| On foot | Space, L Shift, C, F, LMB, RMB (toggle), Q, E, Tab, V, arrow keys, mouse wheel up/down, joystick |
+| Driving | W, S, Space, 2, H, R, F, LMB, Q, E, Tab, V, arrow keys, joystick |
+| Car with hydraulics | Num 8, Num 2, Num 4, Num 6 |
+| Menu | Arrow keys, Enter, Esc |
+| Map | Arrow keys, T, mouse wheel up/down, Esc |
+| Cutscene | Enter, Esc |
+| Conversation | Space, Y, N, Esc |
+
+In a vehicle, R3 is shown only when it has an action there: starting or operating a side job (Taxi, Paramedic, Firefighter, Vigilante, Burglary, Freight, Pimping or Bike Courier), hydraulic suspension, retractable landing gear, or the Cropduster/Stuntplane extras. In-game help shows PC key names because the buttons send PC keys. A real controller still works alongside the touch controls.
 
 Turning on **Gyro aiming** in the launcher lets tilting the phone turn the camera while aiming: holding R1 on foot or in a drive-by, or using a scoped or first-person weapon. It is off by default and stops when the aim ends. The launcher has separate horizontal and vertical sensitivity and invert switches for it.
+
+The F9 screen recorder starts and stops on F9. Add an F9 touch button in the layout editor to use it from the touch overlay.
 
 ## Layout editor
 
 Open the launcher, find **TOUCH CONTROLS**, and tap **Edit Layout**.
 
-- Drag a control to move it. Drag a corner handle to resize it.
+- Drag a button to move it. Drag a corner handle to resize it.
 - Moves and sizes snap to the grid. **Undo** and **Redo** step through changes.
-- **Props** opens opacity, width, height and visibility for the selected control.
-- **+ Add** brings back a control you removed and adds the optional D-pad.
+- **Props** opens Name, Size, Opacity, Mode (Hold or Toggle), and Show in situations (On foot, Driving, Car with hydraulics, Menu, Map, Cutscene, Conversation).
+- **Duplicate** and **Delete** act on the selected button. **Add button** opens the Keyboard, Navigation & Numpad and Mouse tabs, including mouse buttons, wheel actions and keys such as F9.
+- The optional joystick can be added, moved and resized, and stays square.
 - **Save** writes the layout to the launcher's settings, and the next game start uses it.
-
-The joystick stays square when you resize it.
 
 ## Known limits
 
@@ -110,6 +109,8 @@ The joystick stays square when you resize it.
 - **Single-player only.** There is no SAMP, MTA or other online multiplayer.
 - **Phone support varies.** Performance depends on the device, resolution and graphics driver. Lower the resolution or turn off fullscreen if the game struggles. A phone with limited RAM may kill the game while it loads.
 - **The default touch layout is tuned for landscape phones.** The layout editor can adjust it for other screens.
+- **The screen recorder needs a supported hardware encoder and storage access.** It records game sound only when **Sound** is on, does not record the microphone, and falls back to a smaller size or lower frame rate when the encoder rejects the chosen values.
+- **Cheats are off by default.** The optional cheat menu resets its active cheats on New Game and after loading a save.
 - **This is a hobby port.** Back up your saves. There is no warranty and no promise that a future build keeps a save or a mod working. The Android layer and much of the debugging were written with heavy AI assistance.
 
 ## Build from source
@@ -130,7 +131,7 @@ gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-CI signs the release APK with the repository's signing secrets. A local build without the `SIGNING_*` environment variables uses the checked-in sideload key in `port/android/keystore/debug.keystore`. See [port/android/README.md](port/android/README.md) for the full port documentation, controls, mods and diagnostic details.
+CI signs the release APK with the repository's signing secrets. A local build without the `SIGNING_*` environment variables uses the checked-in sideload key in `port/android/keystore/debug.keystore`. [port/android/README.md](port/android/README.md) keeps the 1.0.x port documentation, mods and diagnostic details. The sections above and [RELEASE-27.0.md](RELEASE-27.0.md) cover 27.0.
 
 ## The PC matching decompilation
 
@@ -365,6 +366,7 @@ On Linux, the same function with the main program's load bias from `dl_iterate_p
 
 | Version | Highlights | Notes |
 |---|---|---|
+| 27.0 | Launcher redesign, PC keyboard and mouse touch controls, cheat menu, F9 screen recorder, crash diagnostics, Discord cards | [RELEASE-27.0.md](RELEASE-27.0.md) |
 | 26.1.2 | Yellow contextual button labels removed | [26.1.2 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.2) |
 | 26.1.1 | Context-aware touch controls, held inputs across state changes, pause map detection, HUD radar waypoint taps removed | [26.1.1 release](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.1) |
 | 26.1.0 | Gamepad button concept, icon faces and D-pad, grid toggle removed, new version scheme | [26.1.0 preview](https://github.com/Morethy/gtasa-android-touch/releases/tag/26.1.0) |
