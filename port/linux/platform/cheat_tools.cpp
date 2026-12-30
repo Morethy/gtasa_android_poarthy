@@ -1389,7 +1389,9 @@ extern "C" void PortCheatResetForRestart(void)
 }
 
 // osw_linux.cpp calls this on the game thread after a save load. Removes the
-// cheat changes that the save file stored.
+// cheat changes that the save file stored, but keeps the saved health and
+// armour. The cheat's 200 cap is not saved state: max health comes from the
+// saved MAX_HEALTH stat, and max armour goes back to the game's 100.
 extern "C" void PortCheatAfterLoad(void)
 {
     if (!s_run || !__atomic_load_n(&s_enabled, __ATOMIC_ACQUIRE))
@@ -1401,12 +1403,16 @@ extern "C" void PortCheatAfterLoad(void)
     CTimer::SetTimeScale(1.0f);
     CWeather::ReleaseWeather();
 
-    if (info.MaxHealth > CHEAT_NORMAL_HEALTH)
-        info.MaxHealth = CHEAT_NORMAL_HEALTH;
+    // CPlayerInfo::Process gives the player this maximum health each frame,
+    // from the saved MAX_HEALTH stat (100 to 176). Use the same value here so
+    // the saved health is kept against the max the game will use.
+    float maxHealth = CStats::GetFatAndMuscleModifier(STAT_MODIFIER_MAX_HEALTH);
+    info.MaxHealth = (UInt8)maxHealth;
     if (info.MaxArmour > CHEAT_NORMAL_HEALTH)
         info.MaxArmour = CHEAT_NORMAL_HEALTH;
     if (ped)
     {
+        ped->m_nMaxHealth = maxHealth;
         if (ped->m_nHealth > (float)info.MaxHealth)
             ped->m_nHealth = (float)info.MaxHealth;
         if (ped->m_nArmour > (float)info.MaxArmour)
