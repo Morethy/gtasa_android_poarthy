@@ -53,11 +53,13 @@ public final class LauncherDialog {
         final String label;
         final int style;
         final Runnable callback;
+        final boolean keepOpen;
 
-        Action(String label, int style, Runnable callback) {
+        Action(String label, int style, Runnable callback, boolean keepOpen) {
             this.label = label;
             this.style = style;
             this.callback = callback;
+            this.keepOpen = keepOpen;
         }
     }
 
@@ -97,7 +99,12 @@ public final class LauncherDialog {
     }
 
     public LauncherDialog addAction(String label, int style, Runnable callback) {
-        actions.add(new Action(label, style, callback));
+        return addAction(label, style, callback, false);
+    }
+
+    /** Adds a button that can run its action without closing the dialog. */
+    public LauncherDialog addAction(String label, int style, Runnable callback, boolean keepOpen) {
+        actions.add(new Action(label, style, callback, keepOpen));
         return this;
     }
 
@@ -265,7 +272,8 @@ public final class LauncherDialog {
                 button.setStyle(action.style);
                 button.setLabel(action.label);
                 button.setOnClickListener(v -> {
-                    dismiss();
+                    if (!action.keepOpen)
+                        dismiss();
                     if (action.callback != null)
                         action.callback.run();
                 });

@@ -98,6 +98,7 @@ public class GateActivity extends Activity {
     private static final int TAB_TOUCH = 5;
     private static final int TAB_COMMUNITY = 6;
     private static final int TAB_COUNT = 7;
+    private static final int TAB_RECORDER = -1;
 
     private SharedPreferences prefs;
 
@@ -119,6 +120,15 @@ public class GateActivity extends Activity {
     private int gyroSensitivityX;
     private int gyroSensitivityY;
     private int shadowsIndex;
+    private RecorderSettings recorderSettings;
+    private ValueRow recorderCodecRow;
+    private ValueRow recorderScaleRow;
+    private ValueRow recorderFpsRow;
+    private ValueRow recorderQualityRow;
+    private ToggleRow recorderAudioRow;
+    private ValueRow recorderAudioBitrateRow;
+    private ValueRow recorderSplitRow;
+    private ValueRow recorderLimitRow;
 
     private boolean filesReady;
     private boolean accessGranted;
@@ -465,6 +475,7 @@ public class GateActivity extends Activity {
                 prefs.getInt(LauncherSettings.KEY_GYRO_SENSITIVITY_Y, 100)));
         shadowsIndex = shadowsIndex(prefs.getString(LauncherSettings.KEY_SHADOWS,
                 LauncherSettings.DEFAULT_SHADOWS));
+        recorderSettings = RecorderSettings.load(prefs);
     }
 
     private void refreshStateFields() {
@@ -692,7 +703,13 @@ public class GateActivity extends Activity {
         topNavBar.addItem("Display", Icons.Icon.MONITOR, TAB_DISPLAY, "nav_display", false);
         topNavBar.addItem("Graphics", Icons.Icon.IMAGE, TAB_GRAPHICS, "nav_graphics", false);
         topNavBar.addItem("Audio", Icons.Icon.SPEAKER, TAB_AUDIO, "nav_audio", false);
-        topNavBar.setOnTabSelectedListener(this::switchTab);
+        topNavBar.addItem("Recorder", Icons.Icon.RECORD, TAB_RECORDER, "nav_recorder", false);
+        topNavBar.setOnTabSelectedListener(tab -> {
+            if (tab == TAB_RECORDER)
+                showRecorderDialog();
+            else
+                switchTab(tab);
+        });
         shellHost.addView(topNavBar, new FrameLayout.LayoutParams(0, 0, Gravity.TOP));
 
         bottomNavBar = new BottomNavBar(this);
@@ -1380,6 +1397,226 @@ public class GateActivity extends Activity {
         showDialog(dialog);
     }
 
+    // ---- recorder settings ----------------------------------------------
+
+    private interface RecorderChoice {
+        void onChosen(int index);
+    }
+
+    private void showRecorderDialog() {
+        final LauncherDialog dialog = new LauncherDialog(this)
+                .setTitle("Screen recorder")
+                .setMessage("Settings for the F9 recorder. Changes apply to the next recording.")
+                .setPanelWidthDp(540f);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+
+        addSectionHeader(content, "VIDEO", 0, 6, Ui.ACCENT_HEADER);
+        recorderCodecRow = new ValueRow(this, "Video codec",
+                "HEVC is smaller, H.264 plays on more devices", codecText());
+        recorderCodecRow.setOnClickListener(v -> showRecorderChoice("Video codec",
+                new String[]{"Auto (HEVC when supported)", "H.264"}, codecIndex(), index -> {
+                    recorderSettings.codec = index == 0
+                            ? RecorderSettings.CODEC_AUTO : RecorderSettings.CODEC_H264;
+                }));
+        content.addView(recorderCodecRow, matchWrap());
+
+        recorderScaleRow = new ValueRow(this, "Recording size",
+                "Share of the game's display resolution", scaleText());
+        recorderScaleRow.setOnClickListener(v -> showRecorderChoice("Recording size",
+                new String[]{"Full (100%)", "75%", "50%", "25%"},
+                indexOf(RecorderSettings.SCALE_PERCENTS, recorderSettings.scalePercent),
+                index -> recorderSettings.scalePercent = RecorderSettings.SCALE_PERCENTS[index]));
+        content.addView(recorderScaleRow, matchWrap());
+
+        recorderFpsRow = new ValueRow(this, "Frame rate", "Frames per second", fpsText());
+        recorderFpsRow.setOnClickListener(v -> showRecorderChoice("Frame rate",
+                new String[]{"60 fps", "30 fps", "24 fps"},
+                indexOf(RecorderSettings.FPS_VALUES, recorderSettings.fps),
+                index -> recorderSettings.fps = RecorderSettings.FPS_VALUES[index]));
+        content.addView(recorderFpsRow, matchWrap());
+
+        recorderQualityRow = new ValueRow(this, "Video quality",
+                "Video bitrate and file size", qualityText());
+        recorderQualityRow.setOnClickListener(v -> showRecorderChoice("Video quality",
+                new String[]{"Data saver (50% bitrate)", "Balanced (100% bitrate)",
+                        "High (150% bitrate)", "Maximum (200% bitrate)"}, qualityIndex(),
+                index -> recorderSettings.quality = new String[]{RecorderSettings.QUALITY_SAVER,
+                        RecorderSettings.QUALITY_BALANCED, RecorderSettings.QUALITY_HIGH,
+                        RecorderSettings.QUALITY_MAXIMUM}[index]));
+        content.addView(recorderQualityRow, matchWrap());
+
+        addSectionHeader(content, "AUDIO", 18, 6, Ui.ACCENT_HEADER);
+        recorderAudioRow = addToggleRow(content, "Record game sound",
+                "Include the game's mixed sound in the video", recorderSettings.audio,
+                (row, checked) -> {
+                    recorderSettings.audio = checked;
+                    recorderSettings.save(prefs);
+                });
+
+        recorderAudioBitrateRow = new ValueRow(this, "Audio quality", "AAC audio bitrate",
+                audioBitrateText());
+        recorderAudioBitrateRow.setOnClickListener(v -> showRecorderChoice("Audio quality",
+                new String[]{"Auto (128 kbps stereo, 64 mono)", "64 kbps", "96 kbps",
+                        "128 kbps", "192 kbps"},
+                indexOf(RecorderSettings.AUDIO_BITRATES, recorderSettings.audioBitrate),
+                index -> recorderSettings.audioBitrate = RecorderSettings.AUDIO_BITRATES[index]));
+        content.addView(recorderAudioBitrateRow, matchWrap());
+
+        addSectionHeader(content, "STORAGE AND LIMITS", 18, 6, Ui.ACCENT_HEADER);
+        recorderSplitRow = new ValueRow(this, "Split long recordings",
+                "Start a new file before the MP4 limit", splitText());
+        recorderSplitRow.setOnClickListener(v -> showRecorderChoice("Split long recordings",
+                new String[]{"4 GB", "2 GB"}, indexOf(RecorderSettings.SPLIT_GIGABYTES,
+                        recorderSettings.splitGb),
+                index -> recorderSettings.splitGb = RecorderSettings.SPLIT_GIGABYTES[index]));
+        content.addView(recorderSplitRow, matchWrap());
+
+        recorderLimitRow = new ValueRow(this, "Stop after", "Stop cleanly and save the file",
+                limitText());
+        recorderLimitRow.setOnClickListener(v -> showRecorderChoice("Stop after",
+                new String[]{"Off", "1 minute", "5 minutes", "10 minutes", "30 minutes",
+                        "60 minutes"},
+                indexOf(RecorderSettings.TIME_LIMIT_MINUTES, recorderSettings.timeLimitMin),
+                index -> recorderSettings.timeLimitMin =
+                        RecorderSettings.TIME_LIMIT_MINUTES[index]));
+        content.addView(recorderLimitRow, matchWrap());
+
+        TextView note = footnote(
+                "Size is a percentage of the game's display resolution, set on the Display tab. "
+                        + "Recordings are saved to GTA-SA/Recordings as MP4 files. The REC indicator "
+                        + "is drawn on screen but not in the video. Recording stops by itself when "
+                        + "free storage is low. Sound is recorded only when game Sound is on; the "
+                        + "microphone is not used.");
+        LinearLayout.LayoutParams noteLp = matchWrap();
+        noteLp.topMargin = Ui.dpi(18f);
+        content.addView(note, noteLp);
+        TextView fallbackNote = footnote(
+                "If the phone's encoder cannot use a chosen size or frame rate, the recorder uses "
+                        + "a smaller size or lower rate and tells you what it used.");
+        LinearLayout.LayoutParams fallbackLp = matchWrap();
+        fallbackLp.topMargin = Ui.dpi(10f);
+        content.addView(fallbackNote, fallbackLp);
+
+        dialog.setContentView(content);
+        dialog.addAction("Reset to defaults", LauncherButton.STYLE_SECONDARY, () -> {
+            recorderSettings.reset();
+            recorderSettings.save(prefs);
+            refreshRecorderRows();
+            if (toast != null)
+                toast.bringToFront();
+            toast("Recorder settings reset to defaults");
+        }, true);
+        dialog.addAction("Close", LauncherButton.STYLE_PRIMARY, null);
+        showDialog(dialog);
+    }
+
+    private void showRecorderChoice(String title, String[] labels, int selected,
+                                    final RecorderChoice action) {
+        final LauncherDialog dialog = new LauncherDialog(this).setTitle(title);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            OptionRow row = new OptionRow(this, labels[i]);
+            row.setSelected(i == selected);
+            row.setShowDivider(i < labels.length - 1);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (index != selected) {
+                    action.onChosen(index);
+                    recorderSettings.save(prefs);
+                    refreshRecorderRows();
+                }
+            });
+            list.addView(row, matchWrap());
+        }
+        dialog.setContentView(list);
+        dialog.addAction("Close", LauncherButton.STYLE_GHOST, null);
+        showDialog(dialog);
+    }
+
+    private void refreshRecorderRows() {
+        if (recorderCodecRow != null)
+            recorderCodecRow.setValue(codecText());
+        if (recorderScaleRow != null)
+            recorderScaleRow.setValue(scaleText());
+        if (recorderFpsRow != null)
+            recorderFpsRow.setValue(fpsText());
+        if (recorderQualityRow != null)
+            recorderQualityRow.setValue(qualityText());
+        if (recorderAudioRow != null)
+            recorderAudioRow.setChecked(recorderSettings.audio);
+        if (recorderAudioBitrateRow != null)
+            recorderAudioBitrateRow.setValue(audioBitrateText());
+        if (recorderSplitRow != null)
+            recorderSplitRow.setValue(splitText());
+        if (recorderLimitRow != null)
+            recorderLimitRow.setValue(limitText());
+    }
+
+    private String codecText() {
+        return RecorderSettings.CODEC_H264.equals(recorderSettings.codec) ? "H.264" : "Auto (HEVC)";
+    }
+
+    private int codecIndex() {
+        return RecorderSettings.CODEC_H264.equals(recorderSettings.codec) ? 1 : 0;
+    }
+
+    private String scaleText() {
+        int percent = recorderSettings.scalePercent;
+        return percent >= 100 ? "Full (100%)" : percent + "%";
+    }
+
+    private String fpsText() {
+        return recorderSettings.fps + " fps";
+    }
+
+    private int qualityIndex() {
+        if (RecorderSettings.QUALITY_SAVER.equals(recorderSettings.quality))
+            return 0;
+        if (RecorderSettings.QUALITY_HIGH.equals(recorderSettings.quality))
+            return 2;
+        if (RecorderSettings.QUALITY_MAXIMUM.equals(recorderSettings.quality))
+            return 3;
+        return 1;
+    }
+
+    private String qualityText() {
+        if (RecorderSettings.QUALITY_SAVER.equals(recorderSettings.quality))
+            return "Data saver";
+        if (RecorderSettings.QUALITY_HIGH.equals(recorderSettings.quality))
+            return "High";
+        if (RecorderSettings.QUALITY_MAXIMUM.equals(recorderSettings.quality))
+            return "Maximum";
+        return "Balanced";
+    }
+
+    private String audioBitrateText() {
+        if (recorderSettings.audioBitrate <= 0)
+            return "Auto";
+        return recorderSettings.audioBitrate / 1000 + " kbps";
+    }
+
+    private String splitText() {
+        return recorderSettings.splitGb + " GB";
+    }
+
+    private String limitText() {
+        int minutes = recorderSettings.timeLimitMin;
+        if (minutes <= 0)
+            return "Off";
+        return minutes == 1 ? "1 minute" : minutes + " minutes";
+    }
+
+    private static int indexOf(int[] values, int value) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == value)
+                return i;
+        }
+        return 0;
+    }
+
     private void showSaveFolder() {
         final String path = saveFolder().getAbsolutePath();
         LauncherDialog dialog = new LauncherDialog(this)
@@ -1959,6 +2196,7 @@ public class GateActivity extends Activity {
                 .putBoolean(LauncherSettings.KEY_GYRO_INVERT_Y, gyroInvertY)
                 .putString(LauncherSettings.KEY_SHADOWS, selectedShadows())
                 .apply();
+        recorderSettings.save(prefs);
     }
 
     /** The native entry point (main.c) reads these before starting the game. */

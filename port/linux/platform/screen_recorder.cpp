@@ -35,7 +35,7 @@
 #endif
 
 #define REC_SLOT_COUNT 3
-#define REC_CAPTURE_INTERVAL_NS 16666667ULL
+#define REC_DEFAULT_FPS 60
 #define REC_CLEANUP_QUEUE_SIZE 96
 #define REC_TOGGLE_MESSAGE 0x8005
 #define REC_AUDIO_RING_SIZE (256 * 1024)
@@ -80,6 +80,7 @@ struct RecorderSession {
     char error[256];
     unsigned long long startNs;
     unsigned long long lastCaptureNs;
+    unsigned long long captureIntervalNs;
     pthread_t thread;
 };
 
@@ -556,7 +557,7 @@ extern "C" int PortRecorderBeginCapture(int *slotIndex, GLuint *fbo, GLuint *tex
         return 0;
     }
     unsigned long long now = NowNs();
-    if (session->lastCaptureNs && now - session->lastCaptureNs < REC_CAPTURE_INTERVAL_NS) {
+    if (session->lastCaptureNs && now - session->lastCaptureNs < session->captureIntervalNs) {
         pthread_mutex_unlock(&s_lock);
         return 0;
     }
@@ -727,10 +728,15 @@ extern "C" long long PortRecorderSourceSize(void)
 }
 
 // Takes ownership of nativeWindow. Returns 0 when the encoder thread is ready,
-// else -1 with the reason in PortRecorderTakeError.
-extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int height)
+// else -1 with the reason in PortRecorderTakeError. fps is the capture rate,
+// clamped to the 1..60 range.
+extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int height, int fps)
 {
     EnsureProcs();
+    if (fps < 1)
+        fps = REC_DEFAULT_FPS;
+    if (fps > REC_DEFAULT_FPS)
+        fps = REC_DEFAULT_FPS;
     if (!nativeWindow || width <= 0 || height <= 0) {
         if (nativeWindow)
             ANativeWindow_release(nativeWindow);
@@ -766,6 +772,7 @@ extern "C" int PortRecorderStart(ANativeWindow *nativeWindow, int width, int hei
     session->shareContext = s_gameContext;
     session->generation = generation;
     session->startNs = NowNs();
+    session->captureIntervalNs = 1000000000ULL / (unsigned long long)fps;
     __atomic_store_n(&s_audioRecording, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_audioRead, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audioWrite, 0, __ATOMIC_RELAXED);

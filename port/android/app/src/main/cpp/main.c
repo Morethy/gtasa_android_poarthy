@@ -75,7 +75,7 @@ extern void PortCheatCommand(int command, int arg);
 
 /* Screen recorder (platform/screen_recorder.cpp). ScreenRecorder.java owns the codec and muxer. */
 extern long long PortRecorderSourceSize(void);
-extern int PortRecorderStart(ANativeWindow *window, int width, int height);
+extern int PortRecorderStart(ANativeWindow *window, int width, int height, int fps);
 extern void PortRecorderRequestStop(void);
 extern int PortRecorderIsActive(void);
 extern int PortRecorderTakeError(char *buffer, int size);
@@ -144,7 +144,7 @@ JNIEXPORT jlong JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeSourceSize(
 }
 
 JNIEXPORT jstring JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeStart(JNIEnv *env, jclass clazz,
-                                                                             jobject surface, jint width, jint height)
+                                                                             jobject surface, jint width, jint height, jint fps)
 {
     (void)clazz;
     if (!surface)
@@ -152,7 +152,7 @@ JNIEXPORT jstring JNICALL Java_mu_alma_gtasa_port_ScreenRecorder_nativeStart(JNI
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (!window)
         return (*env)->NewStringUTF(env, "Recording failed: invalid video surface.");
-    if (PortRecorderStart(window, (int)width, (int)height) == 0)
+    if (PortRecorderStart(window, (int)width, (int)height, (int)fps) == 0)
         return NULL;
     char error[256];
     if (!PortRecorderTakeError(error, (int)sizeof(error)) || !error[0])

@@ -9,7 +9,7 @@ import android.graphics.Path;
 public final class Icons {
     public enum Icon {
         FOLDER, SEARCH, REFRESH, DOWNLOAD, UPLOAD, PLUS, CHECK, CROSS, WARNING, CHEVRON, CHAT,
-        FILE_TEXT, PLAY, PEOPLE, MONITOR, IMAGE, SPEAKER, FLOPPY, GAMEPAD, PENCIL
+        FILE_TEXT, PLAY, PEOPLE, MONITOR, IMAGE, SPEAKER, FLOPPY, GAMEPAD, PENCIL, RECORD
     }
 
     private static final Path[] PATHS = new Path[Icon.values().length];
@@ -251,5 +251,12 @@ public final class Icons {
         p.close();
         line(p, 14.5f, 6.5f, 17.5f, 9.5f);
         set(Icon.PENCIL, p);
+
+        p = path();
+        p.addCircle(12f, 12f, 8.2f, Path.Direction.CW);
+        p.addCircle(12f, 12f, 5.8f, Path.Direction.CCW);
+        p.addCircle(12f, 12f, 2.8f, Path.Direction.CW);
+        set(Icon.RECORD, p);
+        FILLED[Icon.RECORD.ordinal()] = true;
     }
 }

@@ -44,17 +44,13 @@ public final class ScreenRecorder {
         void onRecorderPermissionRequired();
     }
 
-    private static final int FPS_CAP = 60;
     private static final long MIN_FREE_BYTES = 200L * 1024L * 1024L;
-    private static final long SPLIT_BYTES = 3800000000L;
     private static final long STOP_TIMEOUT_MS = 2000L;
     private static final long FINALIZE_TIMEOUT_MS = 1500L;
     private static final long PAUSE_JOIN_TIMEOUT_MS = 4000L;
     private static final long DEQUEUE_TIMEOUT_US = 10000L;
     private static final long STORAGE_CHECK_MS = 1000L;
     private static final int AUDIO_PCM_BYTES = 8192;
-    private static final int AUDIO_BITRATE_STEREO = 128000;
-    private static final int AUDIO_BITRATE_MONO = 64000;
     private static final String RECORDINGS_DIR = "GTA-SA/Recordings";
 
     private static final List<Object> LEAKED_ON_TIMEOUT = new ArrayList<>();
@@ -120,6 +116,7 @@ public final class ScreenRecorder {
         Session session = null;
         boolean timedOut = false;
         String stopMessage = null;
+        String savedNote = null;
         boolean sessionActive = false;
         try {
             if (!hasStoragePermission()) {
@@ -140,6 +137,7 @@ public final class ScreenRecorder {
             setActive(true);
             StopResult result = recordLoop(session);
             stopMessage = result.message;
+            savedNote = result.note;
             timedOut = result.timedOut;
         } catch (Exception e) {
             stopMessage = "Recording stopped: " + e.getMessage();
@@ -160,7 +158,7 @@ public final class ScreenRecorder {
                 if (stopMessage != null)
                     postMessage(stopMessage);
                 else
-                    postSavedMessage(session.lastSavedName);
+                    postSavedMessage(session.lastSavedName, savedNote);
             }
             synchronized (lock) {
                 worker = null;
@@ -209,7 +207,9 @@ public final class ScreenRecorder {
             return null;
         }
 
-        List<Attempt> attempts = buildAttempts(sourceWidth, sourceHeight);
+        RecorderSettings settings = RecorderSettings.load(
+                context.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE));
+        List<Attempt> attempts = buildAttempts(sourceWidth, sourceHeight, settings);
         if (attempts.isEmpty()) {
             postMessage("Screen recording is not supported by this device's video encoder.");
             return null;
@@ -227,22 +227,28 @@ public final class ScreenRecorder {
                 format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                         MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
                 format.setInteger(MediaFormat.KEY_BIT_RATE, attempt.bitrate);
-                format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS_CAP);
+                format.setInteger(MediaFormat.KEY_FRAME_RATE, attempt.fps);
                 format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                 surface = codec.createInputSurface();
                 codec.start();
                 started = true;
-                String error = nativeStart(surface, attempt.width, attempt.height);
+                String error = nativeStart(surface, attempt.width, attempt.height, attempt.fps);
                 if (error == null) {
                     Session session = new Session();
                     session.codec = codec;
                     session.surface = surface;
                     session.width = attempt.width;
                     session.height = attempt.height;
+                    session.settings = settings;
+                    session.startMs = SystemClock.elapsedRealtime();
                     session.dir = recordingsDir();
                     session.baseName = "rec_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                             .format(new Date());
+                    if (attempt.scalePercent != settings.scalePercent || attempt.fps != settings.fps) {
+                        postMessage("Recording at " + attempt.scalePercent + "% and " + attempt.fps
+                                + " fps: the video encoder cannot use the chosen size and rate.");
+                    }
                     String audioError = startAudio(session);
                     if (audioError != null)
                         postMessage(audioError);
@@ -272,6 +278,8 @@ public final class ScreenRecorder {
      * is ready or the game is silent (the recording then has no audio track).
      */
     private String startAudio(Session session) {
+        if (!session.settings.audio)
+            return null;
         long format = nativeAudioFormat();
         int rate = (int) (format >>> 32);
         int channels = (int) (format & 0xffffL);
@@ -283,7 +291,7 @@ public final class ScreenRecorder {
             codec = MediaCodec.createEncoderByType("audio/mp4a-latm");
             MediaFormat fmt = MediaFormat.createAudioFormat("audio/mp4a-latm", rate, channels);
             fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-            int bitrate = channels == 2 ? AUDIO_BITRATE_STEREO : AUDIO_BITRATE_MONO;
+            int bitrate = session.settings.audioBitrateFor(channels);
             try {
                 MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo()
                         .getCapabilitiesForType("audio/mp4a-latm");
@@ -335,60 +343,79 @@ public final class ScreenRecorder {
         final int width;
         final int height;
         final int bitrate;
+        final int scalePercent;
+        final int fps;
 
-        Attempt(String codecName, String mime, int width, int height, int bitrate) {
+        Attempt(String codecName, String mime, int width, int height, int bitrate,
+                int scalePercent, int fps) {
             this.codecName = codecName;
             this.mime = mime;
             this.width = width;
             this.height = height;
             this.bitrate = bitrate;
+            this.scalePercent = scalePercent;
+            this.fps = fps;
         }
     }
 
     /**
-     * Encoder candidates, best first: HEVC then H.264 at the full size, then
-     * lower sizes, and a lower bitrate for each size. Only sizes and rates the
-     * codec reports as supported are tried.
+     * Encoder candidates, best first: the chosen codec, size and frame rate
+     * first, then H.264, smaller sizes and lower rates when the encoder cannot
+     * use the choice. Only sizes and rates the codec reports as supported are
+     * tried; nothing goes above the chosen size or rate.
      */
-    private static List<Attempt> buildAttempts(int sourceWidth, int sourceHeight) {
+    private static List<Attempt> buildAttempts(int sourceWidth, int sourceHeight,
+                                               RecorderSettings settings) {
         List<Attempt> attempts = new ArrayList<>();
-        String[] mimes = {"video/hevc", "video/avc"};
-        double[] scales = {1.0, 0.75, 0.5};
+        String[] mimes = RecorderSettings.CODEC_H264.equals(settings.codec)
+                ? new String[]{"video/avc"} : new String[]{"video/hevc", "video/avc"};
         MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
+        double quality = settings.qualityMultiplier();
 
-        for (double scale : scales) {
-            for (String mime : mimes) {
-                for (MediaCodecInfo info : infos) {
-                    if (!info.isEncoder() || !supportsType(info, mime))
-                        continue;
-                    MediaCodecInfo.VideoCapabilities caps;
-                    try {
-                        MediaCodecInfo.CodecCapabilities codecCaps = info.getCapabilitiesForType(mime);
-                        caps = codecCaps.getVideoCapabilities();
-                    } catch (Exception e) {
-                        continue;
-                    }
-                    if (caps == null)
-                        continue;
-                    int alignW = Math.max(1, caps.getWidthAlignment());
-                    int alignH = Math.max(1, caps.getHeightAlignment());
-                    int width = ((int) Math.floor(sourceWidth * scale) / alignW) * alignW;
-                    int height = ((int) Math.floor(sourceHeight * scale) / alignH) * alignH;
-                    if (width <= 0 || height <= 0)
-                        continue;
-                    try {
-                        if (!caps.isSizeSupported(width, height)
-                                || !caps.areSizeAndRateSupported(width, height, FPS_CAP))
+        for (int scalePercent : RecorderSettings.SCALE_PERCENTS) {
+            if (scalePercent > settings.scalePercent)
+                continue;
+            double scale = scalePercent / 100.0;
+            for (int fps : RecorderSettings.FPS_VALUES) {
+                if (fps > settings.fps)
+                    continue;
+                for (String mime : mimes) {
+                    for (MediaCodecInfo info : infos) {
+                        if (!info.isEncoder() || !supportsType(info, mime))
                             continue;
-                        Range<Integer> bitrateRange = caps.getBitrateRange();
-                        long pixels = (long) width * height;
-                        long wanted = pixels * ("video/hevc".equals(mime) ? 6L : 8L);
-                        int high = clampBitrate(wanted, bitrateRange);
-                        attempts.add(new Attempt(info.getName(), mime, width, height, high));
-                        int low = clampBitrate(wanted * 2L / 3L, bitrateRange);
-                        if (low != high)
-                            attempts.add(new Attempt(info.getName(), mime, width, height, low));
-                    } catch (Exception ignored) {
+                        MediaCodecInfo.VideoCapabilities caps;
+                        try {
+                            MediaCodecInfo.CodecCapabilities codecCaps =
+                                    info.getCapabilitiesForType(mime);
+                            caps = codecCaps.getVideoCapabilities();
+                        } catch (Exception e) {
+                            continue;
+                        }
+                        if (caps == null)
+                            continue;
+                        int alignW = Math.max(1, caps.getWidthAlignment());
+                        int alignH = Math.max(1, caps.getHeightAlignment());
+                        int width = ((int) Math.floor(sourceWidth * scale) / alignW) * alignW;
+                        int height = ((int) Math.floor(sourceHeight * scale) / alignH) * alignH;
+                        if (width <= 0 || height <= 0)
+                            continue;
+                        try {
+                            if (!caps.isSizeSupported(width, height)
+                                    || !caps.areSizeAndRateSupported(width, height, fps))
+                                continue;
+                            Range<Integer> bitrateRange = caps.getBitrateRange();
+                            long pixels = (long) width * height;
+                            long perPixel = "video/hevc".equals(mime) ? 6L : 8L;
+                            long wanted = Math.round(pixels * perPixel * quality);
+                            int high = clampBitrate(wanted, bitrateRange);
+                            attempts.add(new Attempt(info.getName(), mime, width, height, high,
+                                    scalePercent, fps));
+                            int low = clampBitrate(wanted * 2L / 3L, bitrateRange);
+                            if (low != high)
+                                attempts.add(new Attempt(info.getName(), mime, width, height, low,
+                                        scalePercent, fps));
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
             }
@@ -416,6 +443,8 @@ public final class ScreenRecorder {
         Surface surface;
         int width;
         int height;
+        RecorderSettings settings;
+        long startMs;
         File dir;
         String baseName;
         MediaMuxer muxer;
@@ -462,10 +491,12 @@ public final class ScreenRecorder {
     private static final class StopResult {
         final String message;
         final boolean timedOut;
+        final String note;
 
-        StopResult(String message, boolean timedOut) {
+        StopResult(String message, boolean timedOut, String note) {
             this.message = message;
             this.timedOut = timedOut;
+            this.note = note;
         }
     }
 
@@ -473,11 +504,19 @@ public final class ScreenRecorder {
         boolean stopping = false;
         long stopDeadline = 0L;
         long nextStorageCheck = SystemClock.elapsedRealtime() + STORAGE_CHECK_MS;
+        long timeLimitMs = session.settings.timeLimitMs();
         String stopMessage = null;
+        String stopNote = null;
 
         while (true) {
             long now = SystemClock.elapsedRealtime();
             if (!stopping && isStopRequested()) {
+                nativeRequestStop();
+                stopping = true;
+                stopDeadline = now + STOP_TIMEOUT_MS;
+            }
+            if (!stopping && timeLimitMs > 0L && now - session.startMs >= timeLimitMs) {
+                stopNote = "time limit reached";
                 nativeRequestStop();
                 stopping = true;
                 stopDeadline = now + STOP_TIMEOUT_MS;
@@ -537,7 +576,8 @@ public final class ScreenRecorder {
             if (stopping && now >= stopDeadline) {
                 nativeAbandon();
                 return new StopResult(
-                        stopMessage != null ? stopMessage : "Recording stopped after a timeout.", true);
+                        stopMessage != null ? stopMessage : "Recording stopped after a timeout.", true,
+                        null);
             }
 
             if (!stopping && now >= nextStorageCheck) {
@@ -554,7 +594,7 @@ public final class ScreenRecorder {
         if (!stopping) {
             nativeRequestStop();
         }
-        return new StopResult(stopMessage, false);
+        return new StopResult(stopMessage, false, stopNote);
     }
 
     private void serviceAudio(Session session) {
@@ -710,7 +750,7 @@ public final class ScreenRecorder {
         }
         if (allowRotate) {
             File file = session.currentFile;
-            if (file != null && file.length() >= SPLIT_BYTES)
+            if (file != null && file.length() >= session.settings.splitBytes())
                 rotateMuxer(session);
         }
     }
@@ -901,9 +941,10 @@ public final class ScreenRecorder {
                 android.widget.Toast.LENGTH_LONG).show());
     }
 
-    private void postSavedMessage(String name) {
-        if (name != null)
-            postMessage("Recording saved: " + name);
+    private void postSavedMessage(String name, String note) {
+        if (name == null)
+            return;
+        postMessage("Recording saved: " + name + (note == null ? "" : " (" + note + ")"));
     }
 
     private static native long nativeSourceSize();
@@ -914,7 +955,7 @@ public final class ScreenRecorder {
 
     private static native int nativeAudioRead(byte[] buffer, int size);
 
-    private static native String nativeStart(Surface surface, int width, int height);
+    private static native String nativeStart(Surface surface, int width, int height, int fps);
 
     private static native void nativeRequestStop();
 
