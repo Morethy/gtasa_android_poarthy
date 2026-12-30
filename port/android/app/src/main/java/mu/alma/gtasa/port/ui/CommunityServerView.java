@@ -95,9 +95,8 @@ public final class CommunityServerView extends PressView {
             float scale = avatarRadius * 2f / side;
             Matrix matrix = new Matrix();
             matrix.setScale(scale, scale);
-            matrix.postTranslate(
-                    -(avatar.getWidth() * scale - avatarRadius * 2f) * 0.5f,
-                    -(avatar.getHeight() * scale - avatarRadius * 2f) * 0.5f);
+            matrix.postTranslate(-avatar.getWidth() * scale * 0.5f,
+                    -avatar.getHeight() * scale * 0.5f);
             shader.setLocalMatrix(matrix);
             imagePaint.setShader(shader);
         }
